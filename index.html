@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Flight Simulator · FWKI · NASA Aerodynamics</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <link rel="stylesheet" href="./glass.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #142233; overflow: hidden; touch-action: none; user-select: none; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; color: #f5f7fa; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+
+    .topbar {
+      position: fixed; left: 12px; right: 12px; top: max(10px, env(safe-area-inset-top));
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none;
+    }
+    .topbar > * { pointer-events: auto; }
+
+    .telemetry {
+      display: flex; gap: 12px; padding: 8px 14px; font-variant-numeric: tabular-nums; font-size: 12px; line-height: 1.25;
+    }
+    .telemetry div { display: flex; flex-direction: column; min-width: 50px; }
+    .telemetry span { font-size: 10px; opacity: 0.68; letter-spacing: 0.06em; text-transform: uppercase; }
+    .telemetry strong { font-size: 14px; font-weight: 600; color: #e8f4ff; }
+
+    .actions { display: flex; gap: 6px; padding: 5px; align-items: center; }
+    .actions button, .actions select {
+      min-height: 36px; padding: 0 10px; font-size: 12px; border-radius: 10px; border: 1px solid #ffffff2a;
+      background: #0d1a2acc; color: #f5f8fc; cursor: pointer;
+    }
+    .actions button:hover { background: #1a3552ee; }
+
+    canvas#hud-overlay {
+      position: fixed; inset: 0; width: 100vw; height: 100vh;
+      pointer-events: none; z-index: 2;
+    }
+    .topbar, #hud-alert, #metar-bar, .controls-footer { z-index: 4; }
+    dialog.glass { z-index: 10; }
+    #hud-alert {
+      position: fixed; top: 72px; left: 50%; transform: translateX(-50%);
+      padding: 8px 22px; border-radius: 10px; background: #ff2d20e6; color: #fff;
+      font-weight: 700; letter-spacing: 0.14em; font-size: 16px; box-shadow: 0 8px 28px #ff2d2066;
+    }
+
+    #metar-bar {
+      position: fixed; left: 12px; bottom: max(76px, env(safe-area-inset-bottom));
+      padding: 5px 10px; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      opacity: 0.86; pointer-events: none;
+    }
+
+    .controls-footer {
+      position: fixed; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom));
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; pointer-events: none;
+    }
+    .controls-footer > * { pointer-events: auto; }
+    .controls-footer .glass { padding: 5px; display: flex; gap: 5px; }
+    .controls-footer button {
+      min-width: 46px; min-height: 44px; padding: 0 10px; font-size: 12px; font-weight: 600;
+      border-radius: 10px; border: 1px solid #ffffff24; background: #0c1724bb; color: #f5f8fc;
+    }
+    .controls-footer button:active { background: #0071e3; }
+
+    dialog.glass { padding: 24px; width: min(410px, 88vw); max-height: 82dvh; overflow: auto; }
+    dialog h1 { margin: 4px 0 8px; font-size: 26px; letter-spacing: -0.02em; }
+    dialog small { color: #b8dcff; letter-spacing: 0.1em; font-size: 11px; }
+    dialog p { line-height: 1.48; font-size: 13.5px; opacity: 0.92; margin: 10px 0 14px; }
+    dialog label {
+      display: flex; justify-content: space-between; align-items: center;
+      min-height: 44px; border-bottom: 1px solid #ffffff20; font-size: 13px;
+    }
+    dialog select {
+      background: #0d1a2acc; color: #fff; border: 1px solid #ffffff30; border-radius: 8px; padding: 6px 10px; font-size: 13px;
+    }
+    dialog nav { display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; align-items: center; }
+    dialog nav a { font-size: 13px; color: #bfe0ff; text-decoration: none; margin-left: auto; }
+    dialog::backdrop { background: #06132248; }
+
+    @media (max-width: 720px) {
+      .telemetry { gap: 8px; padding: 6px 10px; font-size: 11px; }
+      .telemetry strong { font-size: 12px; }
+      .hide-sm { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="hud-overlay" aria-hidden="true"></canvas>
+  <header class="topbar">
+    <div class="glass telemetry">
+      <div><span>IAS</span><strong id="hud-ias">0 KT</strong></div>
+      <div><span>AGL</span><strong id="hud-alt">0 FT</strong></div>
+      <div><span>VS</span><strong id="hud-vs">0 FPM</strong></div>
+      <div class="hide-sm"><span>HDG</span><strong id="hud-hdg">000°</strong></div>
+      <div><span>N1</span><strong id="hud-thr">0%</strong></div>
+      <div class="hide-sm"><span>FLP</span><strong id="hud-flap">25</strong></div>
+      <div class="hide-sm"><span>GEAR</span><strong id="hud-gear">DN</strong></div>
+      <div class="hide-sm"><span>AoA</span><strong id="hud-aoa">0.0°</strong></div>
+      <div class="hide-sm"><span>L/D</span><strong id="hud-ld">0.0</strong></div>
+      <div class="hide-sm"><span>G</span><strong id="hud-g">1.00G</strong></div>
+    </div>
+    <div class="glass actions">
+      <button id="btn-hud" title="Toggle HUD (H)">HUD</button>
+      <button id="btn-cam" title="Cycle Camera (C)">Cam</button>
+      <button id="btn-gear" title="Toggle Gear (G)">Gear</button>
+      <button id="btn-flaps" title="Cycle Flaps (K)">Flaps</button>
+      <button id="btn-spd" title="Speedbrake (Space)">Spd</button>
+      <button id="pause">Menu</button>
+    </div>
+  </header>
+
+  <div id="hud-alert" hidden></div>
+  <div id="metar-bar" class="glass"><span id="metar">FWKI</span> · <span id="pilot-status">Loading GTAA Capt…</span></div>
+
+  <footer class="controls-footer">
+    <div class="glass">
+      <button data-key="ArrowLeft" aria-label="Roll left">◀</button>
+      <button data-key="ArrowRight" aria-label="Roll right">▶</button>
+      <button data-key="q" aria-label="Rudder left">Q</button>
+      <button data-key="e" aria-label="Rudder right">E</button>
+    </div>
+    <div class="glass">
+      <button data-key="r" aria-label="Throttle up">THR+</button>
+      <button data-key="f" aria-label="Throttle down">THR−</button>
+      <button data-key="b" aria-label="Brakes">BRK</button>
+    </div>
+    <div class="glass">
+      <button data-key="ArrowUp" aria-label="Pitch up">▲ Pitch</button>
+      <button data-key="ArrowDown" aria-label="Pitch down">▼ Pitch</button>
+    </div>
+  </footer>
+
+  <dialog class="glass" id="menu">
+    <small>KAMUZU INTERNATIONAL (FWKI) · NASA 6-DOF</small>
+    <h1 id="title">Flight Simulator</h1>
+    <p id="hint"></p>
+    <label>Flight Mode
+      <select id="mode">
+        <option value="approach" selected>Final Approach (ILS 14)</option>
+        <option value="takeoff">Runway Takeoff (RWY 14)</option>
+      </select>
+    </label>
+    <label>Camera View
+      <select id="view">
+        <option value="cockpit" selected>Captain Cockpit</option>
+        <option value="pilot">Captain Close-Up (GTAA)</option>
+        <option value="chase">Chase View</option>
+        <option value="quarter">Quarter View</option>
+        <option value="wing">Wing / Engine View</option>
+        <option value="side">Side Profile</option>
+        <option value="tower">ATC Tower</option>
+      </select>
+    </label>
+    <label>Weather Condition
+      <select id="weather">
+        <option value="clear" selected>Clear Daylight</option>
+        <option value="crosswind">Crosswind Gusts (18G28 kt)</option>
+        <option value="rain">Heavy Rain (Wet Runway)</option>
+        <option value="storm">Thunderstorm (Turbulence + Lightning)</option>
+        <option value="fog">Dense Fog (IFR 600 m)</option>
+        <option value="night">Night Clear (IFR Lighting)</option>
+      </select>
+    </label>
+    <nav>
+      <button class="primary" id="start">Start Flight</button>
+      <button id="reset">Restart</button>
+    </nav>
+  </dialog>
+
+  <script type="module" src="./approach.js?v=7"></script>
+</body>
+</html>

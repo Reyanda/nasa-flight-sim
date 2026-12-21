@@ -1,0 +1,30 @@
+:root{--panel-radius:26px;--panel-blur:24px;--font-stack:-apple-system,BlinkMacSystemFont,"Helvetica Neue",system-ui,sans-serif;--font-ui:var(--font-stack);--panel-bg:rgba(24,30,42,.78)}
+.glass,.settings-panel.panel,.in-arrival [style*="z-index"]:has(> select[aria-label="Flight playback speed"]){font:500 16px/1.35 var(--font-stack)!important;letter-spacing:-.02em;color:white!important;background:linear-gradient(145deg,#ffffff17,transparent 60%),var(--panel-bg)!important;border:1px solid #ffffff38!important;box-shadow:inset 0 1px #ffffff35,0 14px 48px #0003;border-radius:var(--panel-radius)!important;-webkit-backdrop-filter:blur(var(--panel-blur)) saturate(165%);backdrop-filter:blur(var(--panel-blur)) saturate(165%);color-scheme:dark}
+.settings-panel.panel h2{font-size:28px;font-weight:700;letter-spacing:-.04em;margin-bottom:16px}
+.settings-panel.panel label{background:#ffffff0e;border-bottom:1px solid #ffffff21;padding:12px;font-size:15px;gap:10px;min-height:32px}
+.settings-panel.panel label:first-of-type{border-radius:16px 16px 0 0}
+.settings-panel.panel label:last-of-type{border-radius:0 0 16px 16px}
+.settings-panel.panel input{accent-color:#0a84ff;max-width:45%}
+.settings-panel.panel input[type=checkbox]{appearance:none;flex:none;width:48px;height:29px;border-radius:20px;background:#78788099;padding:2px;cursor:pointer}
+.settings-panel.panel input[type=checkbox]:before{content:"";display:block;width:25px;height:25px;background:white;border-radius:100%;box-shadow:0 1px 4px #0004}
+.settings-panel.panel input:checked{background:#34c759}
+.settings-panel.panel input:checked:before{transform:translateX(19px)}
+.settings-panel.panel select,.glass select{border:0;border-radius:10px;background:#ffffff18;color:white;padding:8px;max-width:50%}
+.settings-panel.panel button,.glass button,.glass a,.settings-panel.panel a,.in-arrival button:not([hidden]){font:600 15px var(--font-stack);border-radius:99px!important;cursor:pointer}
+.glass button,.glass a,.settings-panel.panel a{display:inline-grid;place-items:center;box-sizing:border-box;min-height:44px;color:white;background:#ffffff20;border:1px solid #fff3;padding:0 16px;text-decoration:none}
+.settings-panel.panel a{margin-top:16px}
+.glass button.primary,.settings-panel.panel button{background:#0071e3;color:white;min-height:44px}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){:root{--panel-bg:#171d28;--panel-blur:0px}}
+dialog.destinations{width:min(350px,78vw);max-height:78dvh;padding:22px;overflow:auto;pointer-events:auto}
+.destinations::backdrop{background:#06122966}
+.destinations h2{margin:0 0 12px;letter-spacing:-.03em}
+.destinations :is(a,button,label){display:flex;justify-content:space-between;align-items:center;width:100%;margin:8px 0;min-height:46px}
+.destinations input,.destinations select{box-sizing:border-box;width:50%;min-height:42px;padding:8px;border-radius:10px;border:none;background:#ffffff1a;color:white;font:inherit}
+.screen-title .start-menu.glass{max-height:63dvh;overflow:auto;padding:14px;box-sizing:border-box}
+.start-menu.glass button{min-height:44px;height:auto;white-space:normal;overflow-wrap:anywhere;margin:3px 0;width:100%}
+.destinations svg{display:block;width:100%;max-height:30vh}
+.destinations path{stroke:#162739;stroke-width:1.6;fill:#a9bdca;fill-rule:evenodd;cursor:pointer}
+.destinations path.playable{fill:#59dca4}
+.destinations path:hover,.destinations path.chosen{fill:#ffca5c}
+.destinations>select{width:100%;max-width:none}
+.destinations p{font-size:14px;color:#eef5ff}

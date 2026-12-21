@@ -1,0 +1,17 @@
+{
+  "name": "nasa-flight-sim",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "3D browser flight simulator with NASA 6-DOF aerodynamics, 6 weather presets, CAT-III synthetic-vision HUD, live PFD/ND/EICAS avionics, and GTAA Captain pilot.",
+  "scripts": {
+    "build": "esbuild flight/main.js --bundle --format=esm --target=es2020 --outfile=approach.js --minify",
+    "test": "node tests/verify_nasa_physics.mjs"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}
