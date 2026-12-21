@@ -1,0 +1,14 @@
+[package]
+name = "nasa-flight-physics"
+version = "1.0.0"
+edition = "2021"
+description = "NASA 1976 Standard Atmosphere & 6-DOF flight aerodynamics compiled to WebAssembly."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true

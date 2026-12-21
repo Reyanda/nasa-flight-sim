@@ -40,7 +40,11 @@ Open `http://localhost:8080/`.
 
 ## Rebuild & Verify
 
+No Python runtime is required or shipped in this repository. The NASA aerodynamics core is written in **Rust** (`rust/src/lib.rs`) and compiled to WebAssembly (`assets/nasa_flight_physics.wasm`, 12 KB):
+
 ```bash
+cd rust && cargo test && cargo build --release --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/nasa_flight_physics.wasm ../assets/
 npm run build   # bundles flight/main.js -> approach.js via esbuild
 npm test        # runs tests/verify_nasa_physics.mjs
 ```
