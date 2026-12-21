@@ -22,6 +22,10 @@ import { createCockpit } from './cockpit.js';
 import { loadCaptainPilot } from './pilot.js';
 import { drawCockpitHUD } from './hud.js';
 import { createFlightAudio } from './audio.js';
+import { initRustPhysicsWasm, isRustWasmActive } from './rust_wasm.js';
+
+// Kick off live Rust/WASM aerodynamics engine immediately
+initRustPhysicsWasm('./assets/nasa_flight_physics.wasm');
 
 const $ = (id) => document.getElementById(id);
 
@@ -487,6 +491,8 @@ window.render_game_to_text = () =>
     view: currentView,
     weather: weatherId,
     pilotLoaded: pilot.loaded,
+    rustWasmActive: isRustWasmActive(),
+    surface: state.surface,
     position: { x: +state.x.toFixed(1), yAglM: +state.y.toFixed(1), z: +state.z.toFixed(1) },
     airspeedKt: +state.iasKt.toFixed(1),
     vsFpm: Math.round(state.vsFpm),

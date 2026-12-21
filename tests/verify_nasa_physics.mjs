@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   isaAtmosphere,
   computeCL,
@@ -78,7 +79,18 @@ const wetG = createFlightState('takeoff');
 stepFlightPhysics(wetG, { elevator: 0, aileron: 0, rudder: 0, brakes: 0 }, { wetRunway: true }, 1 / 120);
 assert.equal(wetG.surface, 'WET ASPHALT', 'Surface material tag must track wet asphalt');
 
-console.log('PASS all NASA 6-DOF checks:', {
+// 7. Live Rust WASM binary parity check (exact match to JS equations!)
+const wasmBytes = fs.readFileSync(new URL('../assets/nasa_flight_physics.wasm', import.meta.url));
+const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+const wx = instance.exports;
+assert.ok(Math.abs(wx.wasm_isa_density(0, 0) - sl.rho) < 1e-9, 'Rust WASM ISA density parity');
+assert.ok(Math.abs(wx.wasm_isa_temp_c(10668, 0) - fl350.tempC) < 1e-9, 'Rust WASM FL350 temp parity');
+assert.ok(Math.abs(wx.wasm_compute_cl(0.08, 3, 5) - clGE.CL) < 1e-9, 'Rust WASM CL ground-effect parity');
+assert.ok(Math.abs(wx.wasm_compute_cd(0.5, 3, 1, 1, 0.4, 100) - cdDirty.CD) < 1e-9, 'Rust WASM CD dirty parity');
+assert.equal(wx.wasm_clamp_coord(Number.NaN), 0, 'Rust WASM NaN clamp');
+assert.equal(wx.wasm_clamp_coord(99999), 18000, 'Rust WASM bounds clamp');
+
+console.log('PASS all NASA 6-DOF + Rust WASM parity checks:', {
   slRho: +sl.rho.toFixed(3),
   fl350TempC: +fl350.tempC.toFixed(1),
   clClean: +clClean.CL.toFixed(3),

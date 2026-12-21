@@ -4,6 +4,8 @@
 //   - U.S. Standard Atmosphere, 1976 (NASA-TM-X-74335)
 //   - Standard ICAO/FAA Approach & Takeoff Callouts and Envelope Protection
 
+import { getRustWasm } from './rust_wasm.js';
+
 export const G0 = 9.80665;          // m/s^2 standard gravity
 export const R_AIR = 287.05287;     // J/(kg*K) specific gas constant for dry air
 export const GAMMA = 1.4;           // ratio of specific heats for air
@@ -89,6 +91,17 @@ export function computeCL(alphaRad, flapIndex = 0, aglM = 100) {
   const geBoost = aglM < AIRCRAFT.wingspan ? 1 + 0.14 * Math.exp(-3.2 * hOverB) : 1.0;
 
   const clMax = (AIRCRAFT.CL0 + AIRCRAFT.CLalpha * alphaCritRad + flap.dCL) * geBoost;
+  const w = getRustWasm();
+  if (w && w.wasm_compute_cl) {
+    const CL = w.wasm_compute_cl(alphaRad, flapIndex, aglM);
+    return {
+      CL,
+      stalled: alphaDeg > alphaCrit,
+      stallRatio: Math.max(0, Math.min(1.6, alphaDeg / alphaCrit)),
+      clMax,
+      alphaCritDeg: alphaCrit,
+    };
+  }
   if (Math.abs(alphaDeg) <= alphaCrit) {
     return {
       CL: (AIRCRAFT.CL0 + AIRCRAFT.CLalpha * alphaRad + flap.dCL) * geBoost,
@@ -121,13 +134,15 @@ export function computeCD(CL, flapIndex, gearDown, spoiler, mach, aglM = 100) {
   const k = 1 / (Math.PI * AIRCRAFT.oswaldE * AIRCRAFT.aspectRatio);
   const CDi = k * CL * CL * geFactor;
   const CDwave = mach > AIRCRAFT.mCrit ? 20 * Math.pow(mach - AIRCRAFT.mCrit, 4) : 0;
-  const CD =
-    AIRCRAFT.CD0 +
-    CDi +
-    flap.dCD +
-    (gearDown ? AIRCRAFT.CDgear : 0) +
-    spoiler * AIRCRAFT.CDspoiler +
-    CDwave;
+  const w = getRustWasm();
+  const CD = w && w.wasm_compute_cd
+    ? w.wasm_compute_cd(CL, flapIndex, gearDown ? 1 : 0, spoiler, mach, aglM)
+    : AIRCRAFT.CD0 +
+      CDi +
+      flap.dCD +
+      (gearDown ? AIRCRAFT.CDgear : 0) +
+      spoiler * AIRCRAFT.CDspoiler +
+      CDwave;
   return { CD, CDi, CDwave, geFactor };
 }
 
