@@ -1,6 +1,7 @@
 //! NASA Flight Simulator — Pure Rust / WASM Core Engine
 //! Zero external dependencies, zero Python. Compiles cleanly to wasm32-unknown-unknown.
 
+pub mod app;
 pub mod atmosphere;
 pub mod physics;
 pub mod render;

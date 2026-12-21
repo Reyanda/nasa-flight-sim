@@ -1,3 +1,6 @@
+use nasa_flight_physics::app::{
+    compute_flight_coach, end_state_message, format_heading, CameraView, CoachLevel, FlightApp,
+};
 use nasa_flight_physics::atmosphere::isa_atmosphere;
 use nasa_flight_physics::physics::{
     compute_cd, compute_cl, compute_v_speeds, step_flight_physics, ControlInput, EndState,
@@ -123,4 +126,20 @@ fn floating_origin_preserves_submillimeter_precision_at_18km() {
     assert!((rel[0] - 0.0025).abs() < 1e-6);
     assert!((rel[1] - 0.001).abs() < 1e-6);
     assert!((rel[2] - (-0.004)).abs() < 1e-6);
+}
+
+#[test]
+fn flight_app_controller_coach_and_heading_format() {
+    let mut app = FlightApp::new(FlightPhase::Takeoff);
+    assert_eq!(app.camera, CameraView::Cockpit);
+    app.cycle_camera();
+    assert_eq!(app.camera, CameraView::PilotCloseUp);
+
+    let c0 = compute_flight_coach(&app.state);
+    assert_eq!(c0.level, CoachLevel::Info);
+    assert!(c0.message.contains("TOGA"));
+
+    assert_eq!(format_heading(0.0), "000°");
+    assert_eq!(format_heading(std::f64::consts::TAU - 1e-6), "000°");
+    assert!(end_state_message(&app.state).is_none());
 }
