@@ -1,0 +1,98 @@
+use nasa_flight_physics::atmosphere::isa_atmosphere;
+use nasa_flight_physics::physics::{
+    compute_cd, compute_cl, compute_v_speeds, step_flight_physics, ControlInput, EndState,
+    FlightPhase, FlightState, SurfaceType,
+};
+use nasa_flight_physics::weather::{WeatherConditions, WeatherId};
+
+#[test]
+fn isa_1976_sea_level_and_fl350() {
+    let sl = isa_atmosphere(0.0, 0.0);
+    assert!((sl.temp_c - 15.0).abs() < 0.01);
+    assert!((sl.pressure_hpa - 1013.25).abs() < 0.05);
+    assert!((sl.density - 1.225).abs() < 0.002);
+
+    let fl350 = isa_atmosphere(10668.0, 0.0);
+    assert!((fl350.temp_c - (-54.34)).abs() < 0.3);
+    assert!(fl350.density > 0.36 && fl350.density < 0.40);
+}
+
+#[test]
+fn lift_flaps_ground_effect_and_stall() {
+    let clean = compute_cl(0.08, 0, 100.0);
+    let flap = compute_cl(0.08, 3, 100.0);
+    let ge = compute_cl(0.08, 3, 5.0);
+    let stall = compute_cl(0.45, 0, 100.0);
+    assert!(flap.cl > clean.cl + 0.8);
+    assert!(ge.cl > flap.cl);
+    assert!(stall.stalled && stall.cl < clean.cl_max);
+}
+
+#[test]
+fn drag_polar_and_transonic_wave_drag() {
+    let clean = compute_cd(0.5, 0, false, 0.0, 0.4, 100.0);
+    let dirty = compute_cd(0.5, 3, true, 1.0, 0.4, 100.0);
+    let ge = compute_cd(0.5, 0, false, 0.0, 0.4, 4.0);
+    let wave = compute_cd(0.5, 0, false, 0.0, 0.86, 10000.0);
+    assert!(dirty.cd > clean.cd + 0.1);
+    assert!(ge.cd_i < clean.cd_i);
+    assert!(wave.cd_wave > 0.004);
+}
+
+#[test]
+fn hands_off_approach_touches_down_smoothly_on_runway() {
+    let mut s = FlightState::new(FlightPhase::Approach);
+    let weather = WeatherConditions {
+        wind_x: 0.0,
+        wind_z: 0.0,
+        gust_amp: 0.0,
+        turbulence: 0.0,
+        temp_offset_c: 0.0,
+        wet_runway: false,
+        ..WeatherConditions::preset(WeatherId::Clear)
+    };
+    let neutral = ControlInput { elevator: 0.0, aileron: 0.0, rudder: 0.0, brakes: 0.0 };
+    for _ in 0..(120 * 45) {
+        step_flight_physics(&mut s, neutral, &weather, 1.0 / 120.0);
+        if s.end_state != EndState::Flying {
+            break;
+        }
+    }
+    assert_eq!(s.end_state, EndState::TouchdownOk, "Expected smooth hands-off touchdown, got {:?}", s.end_state);
+    assert!(s.touchdown_score >= 85, "Score should be high: {}", s.touchdown_score);
+}
+
+#[test]
+fn takeoff_stays_grounded_until_rotated() {
+    let mut s = FlightState::new(FlightPhase::Takeoff);
+    s.throttle = 1.0;
+    let weather = WeatherConditions {
+        wind_x: 0.0, wind_z: 0.0, gust_amp: 0.0, turbulence: 0.0,
+        ..WeatherConditions::preset(WeatherId::Clear)
+    };
+    // Hands-off full throttle: stays on runway at 1.00G!
+    for _ in 0..(120 * 24) {
+        step_flight_physics(&mut s, ControlInput { elevator: 0.0, aileron: 0.0, rudder: 0.0, brakes: 0.0 }, &weather, 1.0 / 120.0);
+    }
+    assert!(s.on_ground && (s.load_factor_g - 1.0).abs() < 0.001);
+
+    // Pull up gently above VR -> rotates and lifts off cleanly!
+    for _ in 0..(120 * 6) {
+        step_flight_physics(&mut s, ControlInput { elevator: 0.65, aileron: 0.0, rudder: 0.0, brakes: 0.0 }, &weather, 1.0 / 120.0);
+    }
+    assert!(!s.on_ground && s.y > 5.0);
+}
+
+#[test]
+fn anti_explosion_nan_and_wet_surface_tag() {
+    let weather = WeatherConditions::preset(WeatherId::HeavyRain);
+    let mut bad = FlightState::new(FlightPhase::Approach);
+    bad.x = f64::NAN;
+    step_flight_physics(&mut bad, ControlInput { elevator: 0.0, aileron: 0.0, rudder: 0.0, brakes: 0.0 }, &weather, 1.0 / 120.0);
+    assert!(bad.x.is_finite() && bad.y.is_finite() && bad.z.is_finite());
+
+    let mut wet = FlightState::new(FlightPhase::Takeoff);
+    step_flight_physics(&mut wet, ControlInput { elevator: 0.0, aileron: 0.0, rudder: 0.0, brakes: 0.0 }, &weather, 1.0 / 120.0);
+    assert_eq!(wet.surface, SurfaceType::WetAsphalt);
+    assert_eq!(compute_v_speeds(wet.mass_kg, 2).v_ref, 134.0);
+}
