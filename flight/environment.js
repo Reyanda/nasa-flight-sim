@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { AIRCRAFT, RAD } from './nasa_physics.js';
 import { createInteriorGlassTexture, createProceduralTerrainMaps, fbm2D } from './procedural_pbr.js';
 
@@ -160,6 +161,7 @@ function buildRealisticLake(scene) {
   };
   const mat = new T.ShaderMaterial({
     uniforms,
+    transparent: true,
     vertexShader: `
       uniform float uTime;
       varying vec3 vWorldPos;
@@ -225,16 +227,101 @@ function buildRealisticLake(scene) {
         float spec = pow(max(dot(N, H), 0.0), 180.0) * 2.8;
         col += uSunColor * spec;
 
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(col, 0.72);
       }
     `,
   });
+  // Half-resolution Planar Reflection Mirror beneath translucent water surface!
+  const reflector = new Reflector(new T.CircleGeometry(720, 48), {
+    clipBias: 0.003,
+    textureWidth: 512,
+    textureHeight: 512,
+    color: 0x7c97aa,
+  });
+  reflector.rotation.x = -Math.PI / 2;
+  reflector.scale.set(1.4, 0.72, 1);
+  reflector.position.set(-1450, -0.18, -1650);
+  scene.add(reflector);
+
   const lake = new T.Mesh(new T.CircleGeometry(720, 48), mat);
   lake.rotation.x = -Math.PI / 2;
   lake.scale.set(1.4, 0.72, 1);
-  lake.position.set(-1450, -0.10, -1650);
+  lake.position.set(-1450, -0.08, -1650);
   scene.add(lake);
   return uniforms;
+}
+
+/**
+ * Dual-layer Peeling Paint procedural texture (weathered painted plaster over darker concrete/rust lip).
+ */
+function createPeelingPaintTexture(size = 256) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const wear = fbm2D(x * 0.035 + 2.1, y * 0.035 + 5.7, 4);
+      const streak = fbm2D(x * 0.06, y * 0.015, 3);
+      const mask = Math.max(0, Math.min(1, (wear + (1 - y / size) * 0.14 - 0.56) * 14));
+      const lip = Math.exp(-Math.pow((wear - 0.56) * 28, 2)) * 0.35;
+      // Paint coat (#d9cbb4) over exposed dark weathered concrete/rust (#6e5e4e)
+      const r = (217 * (1 - mask) + 112 * mask) * (1 - lip) * (0.86 + streak * 0.24);
+      const g = (203 * (1 - mask) + 96 * mask) * (1 - lip) * (0.86 + streak * 0.24);
+      const b = (180 * (1 - mask) + 82 * mask) * (1 - lip) * (0.86 + streak * 0.24);
+      const idx = (y * size + x) * 4;
+      img.data[idx] = Math.min(255, r);
+      img.data[idx + 1] = Math.min(255, g);
+      img.data[idx + 2] = Math.min(255, b);
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new T.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  tex.colorSpace = T.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Decal projection helper: soft oil stains, wet puddles & tire skid marks flush on runway/apron.
+ */
+function addSurfaceDecals(scene) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+  g.addColorStop(0.0, 'rgba(10, 12, 15, 0.72)');
+  g.addColorStop(0.55, 'rgba(14, 16, 20, 0.35)');
+  g.addColorStop(1.0, 'rgba(14, 16, 20, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const decalTex = new T.CanvasTexture(c);
+  const puddleMat = new T.MeshStandardMaterial({
+    map: decalTex, transparent: true, opacity: 0.7, roughness: 0.06, metalness: 0.55, depthWrite: false,
+  });
+  const oilMat = new T.MeshStandardMaterial({
+    map: decalTex, transparent: true, opacity: 0.55, roughness: 0.25, metalness: 0.15, depthWrite: false,
+  });
+  const decalGeo = new T.PlaneGeometry(1, 1);
+  // Runway wet puddles / touchdown rubber decals
+  for (let i = 0; i < 18; i++) {
+    const isPuddle = i % 2 === 0;
+    const m = new T.Mesh(decalGeo, isPuddle ? puddleMat : oilMat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(((i * 37) % 28) - 14, 0.055, -180 - i * 165);
+    m.scale.set(isPuddle ? 10 + (i % 5) * 3 : 6, isPuddle ? 18 + (i % 4) * 5 : 22, 1);
+    scene.add(m);
+  }
+  // Apron oil stains
+  for (let i = 0; i < 8; i++) {
+    const m = new T.Mesh(decalGeo, oilMat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(170 + (i % 3) * 36, 0.025, -720 - i * 80);
+    m.scale.set(12, 16, 1);
+    scene.add(m);
+  }
 }
 
 export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.glb') {
@@ -283,9 +370,10 @@ export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.gl
   fields.count = fIdx;
   scene.add(fields);
 
-  // Displaced fBM Highland Mountains & Realistic Shader Lake
+  // Displaced fBM Highland Mountains, Planar-Reflected Lake & Surface Decals
   buildDisplacedMountainRing(scene);
   const waterUniforms = buildRealisticLake(scene);
+  addSurfaceDecals(scene);
 
   // === Weathered PBR Runway ===
   const rwyPBR = createRunwayPBR(length, width);
@@ -327,8 +415,9 @@ export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.gl
     scene.add(tw);
   }
 
-  // === Real Modelled Kamuzu International Airport Terminal + Interior-Mapped Glass ===
-  const wallMat = new T.MeshStandardMaterial({ color: 0xd9cbb4, roughness: 0.82 });
+  // === Real Modelled Kamuzu International Airport Terminal + Peeling Paint Facades + Interior Glass ===
+  const peelingTex = createPeelingPaintTexture(256);
+  const wallMat = new T.MeshStandardMaterial({ map: peelingTex, roughness: 0.84, metalness: 0.04 });
   const roofMat = new T.MeshStandardMaterial({ color: 0x4f5c66, roughness: 0.55, metalness: 0.35 });
   const interiorGlassTex = createInteriorGlassTexture(256);
   const glassMat = new T.MeshStandardMaterial({

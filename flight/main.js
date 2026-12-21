@@ -2,7 +2,10 @@ import * as T from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { HyperRealismShader } from './post_fx.js';
+import { createVFXSystem } from './vfx.js';
 import { airliner } from '../airliner.js';
 import {
   AIRCRAFT,
@@ -36,11 +39,13 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
 
-// === Physically-Based HDR Post-Processing (Subtle Bloom + AgX Output) ===
+// === Physically-Based HDR Post-Processing (Subtle Bloom + Volumetric God Rays + Lens Realism + AgX) ===
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(new T.Vector2(innerWidth, innerHeight), 0.14, 0.42, 1.08);
 composer.addPass(bloomPass);
+const fxPass = new ShaderPass(HyperRealismShader);
+composer.addPass(fxPass);
 composer.addPass(new OutputPass());
 
 function resize() {
@@ -60,9 +65,11 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-// === World, Weather (with PMREM Image-Based Lighting), Aircraft, Cockpit & GTAA Captain ===
+// === World, Weather (with PMREM Image-Based Lighting), VFX, Aircraft, Cockpit & GTAA Captain ===
 const weather = createWeatherSystem(scene, renderer);
 const env = createEnvironment(scene);
+const vfx = createVFXSystem(scene);
+const sunProj = new T.Vector3();
 
 const aircraft = new T.Group();
 const exteriorShell = new T.Group();
@@ -374,8 +381,17 @@ function updateSceneObjects(dt) {
   cockpit.update(state, vSpeeds, p);
   pilot.update(state);
   env.update(dt, state, p, weather.sunDirection);
+  vfx.update(dt, state, p);
   updateCamera();
   weather.update(dt, camera.position, state.windX, state.windZ);
+
+  // Project live sun direction into screen space for Volumetric God Rays
+  sunProj.copy(camera.position).addScaledVector(weather.sunDirection, 4000).project(camera);
+  fxPass.uniforms.uTime.value = state.time;
+  fxPass.uniforms.uSunScreen.value.set(sunProj.x * 0.5 + 0.5, sunProj.y * 0.5 + 0.5);
+  fxPass.uniforms.uSunVisible.value = sunProj.z > 0 && sunProj.z < 1 && p.nightFactor < 0.7 ? 1.0 : 0.0;
+  fxPass.uniforms.uRayStrength.value = p.rainIntensity > 0 ? 0.03 : 0.10;
+  fxPass.uniforms.uRayColor.value.setHex(p.sunColor);
 }
 
 function updateHUD() {
