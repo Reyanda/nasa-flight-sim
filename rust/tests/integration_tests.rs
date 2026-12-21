@@ -4,6 +4,11 @@ use nasa_flight_physics::physics::{
     FlightPhase, FlightState, SurfaceType,
 };
 use nasa_flight_physics::weather::{WeatherConditions, WeatherId};
+use nasa_flight_physics::render::{
+    floating_origin_relative, PostFxUniforms, SkyUniforms, TerrainUniforms, WaterUniforms,
+    POST_AGX_WGSL, SKY_WGSL, TERRAIN_WGSL, WATER_WGSL,
+};
+use std::mem::size_of;
 
 #[test]
 fn isa_1976_sea_level_and_fl350() {
@@ -95,4 +100,27 @@ fn anti_explosion_nan_and_wet_surface_tag() {
     step_flight_physics(&mut wet, ControlInput { elevator: 0.0, aileron: 0.0, rudder: 0.0, brakes: 0.0 }, &weather, 1.0 / 120.0);
     assert_eq!(wet.surface, SurfaceType::WetAsphalt);
     assert_eq!(compute_v_speeds(wet.mass_kg, 2).v_ref, 134.0);
+}
+
+#[test]
+fn webgpu_uniforms_are_16_byte_aligned_and_wgsl_embedded() {
+    assert_eq!(size_of::<SkyUniforms>() % 16, 0);
+    assert_eq!(size_of::<TerrainUniforms>() % 16, 0);
+    assert_eq!(size_of::<WaterUniforms>() % 16, 0);
+    assert_eq!(size_of::<PostFxUniforms>() % 16, 0);
+
+    assert!(SKY_WGSL.contains("hg_phase"));
+    assert!(TERRAIN_WGSL.contains("sample_triplanar") && TERRAIN_WGSL.contains("height_blend"));
+    assert!(WATER_WGSL.contains("fresnel") && WATER_WGSL.contains("absorption"));
+    assert!(POST_AGX_WGSL.contains("agx_tonemap"));
+}
+
+#[test]
+fn floating_origin_preserves_submillimeter_precision_at_18km() {
+    let cam = [18_000.0_f64, 1_230.0, -18_000.0];
+    let ent = [18_000.0025_f64, 1_230.001, -18_000.004];
+    let rel = floating_origin_relative(ent, cam);
+    assert!((rel[0] - 0.0025).abs() < 1e-6);
+    assert!((rel[1] - 0.001).abs() < 1e-6);
+    assert!((rel[2] - (-0.004)).abs() < 1e-6);
 }

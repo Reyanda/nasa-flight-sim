@@ -3,6 +3,7 @@
 
 pub mod atmosphere;
 pub mod physics;
+pub mod render;
 pub mod weather;
 
 use atmosphere::isa_atmosphere;
