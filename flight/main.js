@@ -172,7 +172,6 @@ if ($('pause')) $('pause').onclick = pause;
 if ($('start')) {
   $('start').onclick = () => {
     initAudio();
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
     if (state.touchdown || state.crashed) reset();
     menu.close();
     running = true;
