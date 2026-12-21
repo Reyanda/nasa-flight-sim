@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { AIRCRAFT, FLAP_DETENTS, M_TO_FT, RAD } from './nasa_physics.js';
+import { createCockpitPanelMaps } from './procedural_pbr.js';
 
 function makeDisplay(w = 512, h = 512) {
   const canvas = document.createElement('canvas');
@@ -23,21 +24,21 @@ export function createCockpit(aircraftGroup) {
   root.position.set(0, -0.05, -15.45);
   aircraftGroup.add(root);
 
-  const darkShell = new T.MeshStandardMaterial({ color: 0x1c2128, roughness: 0.78, metalness: 0.15 });
-  const panelMat = new T.MeshStandardMaterial({ color: 0x262d36, roughness: 0.65, metalness: 0.25 });
-  const trimMat = new T.MeshStandardMaterial({ color: 0x3b4450, roughness: 0.55, metalness: 0.35 });
+  const panelMaps = createCockpitPanelMaps(256);
+  const darkShell = new T.MeshStandardMaterial({
+    map: panelMaps.map, roughnessMap: panelMaps.roughnessMap, color: 0x2a313a, roughness: 0.78, metalness: 0.22,
+  });
+  const panelMat = new T.MeshStandardMaterial({
+    map: panelMaps.map, roughnessMap: panelMaps.roughnessMap, color: 0x434d5a, roughness: 0.62, metalness: 0.30,
+  });
+  const trimMat = new T.MeshStandardMaterial({ color: 0x4e5968, roughness: 0.45, metalness: 0.48 });
   const seatMat = new T.MeshStandardMaterial({ color: 0x2a313a, roughness: 0.85, metalness: 0.05 });
   const cushionMat = new T.MeshStandardMaterial({ color: 0x3a424d, roughness: 0.9 });
-  const chromeMat = new T.MeshStandardMaterial({ color: 0xc2cbd4, roughness: 0.28, metalness: 0.78 });
-  const yokeMat = new T.MeshStandardMaterial({ color: 0x16191e, roughness: 0.5, metalness: 0.3 });
-  const windowGlassMat = new T.MeshStandardMaterial({
-    color: 0xaad4ff,
-    transparent: true,
-    opacity: 0.11,
-    roughness: 0.08,
-    metalness: 0.25,
-    side: T.DoubleSide,
-    depthWrite: false,
+  const chromeMat = new T.MeshStandardMaterial({ color: 0xd0d8e0, roughness: 0.22, metalness: 0.88 });
+  const yokeMat = new T.MeshStandardMaterial({ color: 0x16191e, roughness: 0.48, metalness: 0.32 });
+  const windowGlassMat = new T.MeshPhysicalMaterial({
+    color: 0xaad4ff, transparent: true, opacity: 0.14, roughness: 0.06, metalness: 0.1,
+    ior: 1.5, reflectivity: 0.9, side: T.DoubleSide, depthWrite: false,
   });
 
   const box = (w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0, parent = root) => {

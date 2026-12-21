@@ -2,39 +2,60 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { AIRCRAFT, RAD } from './nasa_physics.js';
+import { createInteriorGlassTexture, createProceduralTerrainMaps, fbm2D } from './procedural_pbr.js';
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
-function createRunwayTexture(lengthM, widthM) {
+function createRunwayPBR(lengthM, widthM) {
   const w = 512;
   const h = 2048;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
+  const cAlb = document.createElement('canvas');
+  const cRgh = document.createElement('canvas');
+  cAlb.width = cRgh.width = w;
+  cAlb.height = cRgh.height = h;
+  const ctx = cAlb.getContext('2d');
+  const rCtx = cRgh.getContext('2d');
 
-  ctx.fillStyle = '#31363b';
+  ctx.fillStyle = '#2d3136';
   ctx.fillRect(0, 0, w, h);
+  rCtx.fillStyle = '#c8c8c8'; // ~0.78 dry asphalt roughness
+  rCtx.fillRect(0, 0, w, h);
 
   let seed = 42;
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 6500; i++) {
-    const shade = 38 + Math.floor(rand() * 28);
-    ctx.fillStyle = `rgba(${shade},${shade + 2},${shade + 4},0.22)`;
-    ctx.fillRect(rand() * w, rand() * h, 2 + rand() * 3, 2 + rand() * 14);
+  // Multi-scale asphalt aggregate grain + subtle longitudinal wear
+  for (let i = 0; i < 9500; i++) {
+    const shade = 34 + Math.floor(rand() * 34);
+    ctx.fillStyle = `rgba(${shade},${shade + 2},${shade + 4},0.26)`;
+    const rx = rand() * w;
+    const ry = rand() * h;
+    ctx.fillRect(rx, ry, 1.5 + rand() * 3, 2 + rand() * 18);
   }
+  // Wet puddle roughness patches (smooth dark mirrors in rain!)
+  for (let i = 0; i < 42; i++) {
+    const px = rand() * w;
+    const py = rand() * h;
+    const pr = 18 + rand() * 55;
+    const g = rCtx.createRadialGradient(px, py, 2, px, py, pr);
+    g.addColorStop(0, 'rgba(18,18,18,0.85)');
+    g.addColorStop(1, 'rgba(200,200,200,0)');
+    rCtx.fillStyle = g;
+    rCtx.beginPath(); rCtx.arc(px, py, pr, 0, Math.PI * 2); rCtx.fill();
+  }
+
+  // Heavy touchdown rubber skid marks
   const grad = ctx.createLinearGradient(0, h * 0.72, 0, h * 0.96);
-  grad.addColorStop(0, 'rgba(18,20,22,0)');
-  grad.addColorStop(0.5, 'rgba(18,20,22,0.52)');
-  grad.addColorStop(1, 'rgba(18,20,22,0.1)');
+  grad.addColorStop(0, 'rgba(12,14,16,0)');
+  grad.addColorStop(0.5, 'rgba(12,14,16,0.62)');
+  grad.addColorStop(1, 'rgba(12,14,16,0.12)');
   ctx.fillStyle = grad;
-  ctx.fillRect(w * 0.24, h * 0.72, w * 0.52, h * 0.24);
+  ctx.fillRect(w * 0.22, h * 0.72, w * 0.56, h * 0.24);
 
   const pxPerM_Y = h / lengthM;
   const pxPerM_X = w / widthM;
   const yFromThresh = (m) => h - m * pxPerM_Y;
 
-  ctx.fillStyle = '#f4f2ea';
+  ctx.fillStyle = '#f2f0e6';
   ctx.fillRect(14, 0, 10, h);
   ctx.fillRect(w - 24, 0, 10, h);
 
@@ -48,9 +69,8 @@ function createRunwayTexture(lengthM, widthM) {
       ctx.fillRect(w / 2 + xOff - bw / 2, y, bw, bh);
     }
   }
-
   ctx.save();
-  ctx.fillStyle = '#f4f2ea';
+  ctx.fillStyle = '#f2f0e6';
   ctx.font = 'bold 78px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -61,15 +81,160 @@ function createRunwayTexture(lengthM, widthM) {
   const aimH = 48 * pxPerM_Y;
   ctx.fillRect(w * 0.20, aimY - aimH / 2, w * 0.16, aimH);
   ctx.fillRect(w * 0.64, aimY - aimH / 2, w * 0.16, aimH);
-
   for (let m = 180; m < lengthM - 180; m += 55) {
     ctx.fillRect(w / 2 - 4, yFromThresh(m + 28), 8, 28 * pxPerM_Y);
   }
 
-  const tex = new T.CanvasTexture(canvas);
-  tex.anisotropy = 8;
-  tex.colorSpace = T.SRGBColorSpace;
-  return tex;
+  const map = new T.CanvasTexture(cAlb);
+  map.anisotropy = 8;
+  map.colorSpace = T.SRGBColorSpace;
+  const roughnessMap = new T.CanvasTexture(cRgh);
+  roughnessMap.anisotropy = 8;
+  return { map, roughnessMap };
+}
+
+/**
+ * Displaced multi-octave fBM highland mountain ring with slope-based triplanar rock & elevation splatting
+ * (replaces primitive cones with true continuous mountain ridges!).
+ */
+function buildDisplacedMountainRing(scene) {
+  const segs = 128;
+  const rings = 18;
+  const geo = new T.PlaneGeometry(1, 1, segs, rings);
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const cForest = new T.Color(0x3a523e);
+  const cScrub = new T.Color(0x55644a);
+  const cRock = new T.Color(0x5d6266);
+  const tmp = new T.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const u = pos.getX(i) + 0.5;          // 0..1 around ring
+    const v = pos.getY(i) + 0.5;          // 0..1 inner..outer radius
+    const angle = u * Math.PI * 2;
+    const radius = 3200 + v * 3200;
+    const wx = Math.sin(angle) * radius;
+    const wz = Math.cos(angle) * radius - 900;
+
+    const ridge = Math.sin(v * Math.PI);  // rises smoothly from valley floor & descends behind
+    const n1 = fbm2D(wx * 0.00045 + 3.1, wz * 0.00045 + 1.9, 5);
+    const n2 = fbm2D(wx * 0.0018, wz * 0.0018, 3);
+    const height = Math.max(0, ridge * (180 + Math.pow(n1, 1.5) * 980 + n2 * 140) - 25);
+    pos.setXYZ(i, wx, height - 15, wz);
+
+    // Elevation + noise texture splatting (forest -> highland scrub -> exposed granite rock)
+    if (height < 260) {
+      tmp.copy(cForest).lerp(cScrub, Math.max(0, (height - 80) / 180));
+    } else {
+      tmp.copy(cScrub).lerp(cRock, Math.min(1, (height - 260) / 360));
+    }
+    tmp.multiplyScalar(0.84 + n2 * 0.32);
+    colors[i * 3] = tmp.r;
+    colors[i * 3 + 1] = tmp.g;
+    colors[i * 3 + 2] = tmp.b;
+  }
+  geo.setAttribute('color', new T.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  const mat = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.94,
+    metalness: 0.02,
+    side: T.DoubleSide,
+  });
+  const mesh = new T.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+
+/**
+ * Custom GLSL Water Shader: Flow-map animated normals + Beer-Lambert depth absorption
+ * + Fresnel sky reflection + Sun specular glints + Chromatic animated Caustics!
+ */
+function buildRealisticLake(scene) {
+  const uniforms = {
+    uTime: { value: 0 },
+    uSunDir: { value: new T.Vector3(-0.6, 0.5, -0.5).normalize() },
+    uSkyColor: { value: new T.Color(0x9bc7ea) },
+    uSunColor: { value: new T.Color(0xfff1d4) },
+  };
+  const mat = new T.ShaderMaterial({
+    uniforms,
+    vertexShader: `
+      uniform float uTime;
+      varying vec3 vWorldPos;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec3 p = position;
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        // Gentle Gerstner-like surface ripples
+        wp.y += sin(wp.x * 0.03 + uTime * 1.1) * 0.14 + cos(wp.z * 0.04 - uTime * 0.85) * 0.11;
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      uniform vec3 uSkyColor;
+      uniform vec3 uSunColor;
+      varying vec3 vWorldPos;
+      varying vec2 vUv;
+
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1,0)), u.x),
+                   mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), u.x), u.y);
+      }
+
+      void main() {
+        vec2 p = vWorldPos.xz * 0.025;
+        // Phase-shifted flow-map style dual normal waves
+        float n1 = noise(p * 1.4 + vec2(uTime * 0.18, uTime * 0.09));
+        float n2 = noise(p * 2.7 - vec2(uTime * 0.13, -uTime * 0.16));
+        vec3 N = normalize(vec3((n1 - 0.5) * 0.35 + (n2 - 0.5) * 0.25, 1.0, (n1 - 0.5) * 0.22 - (n2 - 0.5) * 0.3));
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 L = normalize(uSunDir);
+
+        // Beer-Lambert depth absorption from shore (vUv radius) to deep center
+        float shoreDist = max(0.0, 1.0 - length(vUv - 0.5) * 2.0);
+        float depth = shoreDist * 14.0;
+        vec3 absorption = vec3(0.42, 0.10, 0.045);
+        vec3 transmittance = exp(-depth * absorption);
+        vec3 shallowBed = vec3(0.28, 0.30, 0.22);
+        vec3 deepWater = vec3(0.02, 0.09, 0.16);
+        vec3 waterCol = mix(deepWater, shallowBed, transmittance.g);
+
+        // Chromatic animated shallow water caustics
+        float cR = noise(p * 4.5 + vec2(uTime * 0.3, 0.02));
+        float cG = noise(p * 4.5 + vec2(uTime * 0.3, 0.0));
+        float cB = noise(p * 4.5 + vec2(uTime * 0.3, -0.02));
+        vec3 caustic = pow(vec3(cR, cG, cB), vec3(4.0)) * 0.65 * transmittance;
+        waterCol += caustic * uSunColor;
+
+        // Schlick Fresnel sky reflection (F0 = 0.02 for water)
+        float ndv = max(dot(N, V), 0.0);
+        float F = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+        vec3 col = mix(waterCol, uSkyColor, clamp(F * 1.15, 0.0, 0.92));
+
+        // GGX-like tight sun specular glint
+        vec3 H = normalize(L + V);
+        float spec = pow(max(dot(N, H), 0.0), 180.0) * 2.8;
+        col += uSunColor * spec;
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const lake = new T.Mesh(new T.CircleGeometry(720, 48), mat);
+  lake.rotation.x = -Math.PI / 2;
+  lake.scale.set(1.4, 0.72, 1);
+  lake.position.set(-1450, -0.10, -1650);
+  scene.add(lake);
+  return uniforms;
 }
 
 export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.glb') {
@@ -78,27 +243,37 @@ export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.gl
   let seed = 355;
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
-  // Broad Terrain Base
-  const groundMat = new T.MeshStandardMaterial({ color: 0x6f7f48, roughness: 0.96 });
+  // === Procedural PBR Terrain (Albedo + Roughness + Normal — zero flat green planes!) ===
+  const terrainMaps = createProceduralTerrainMaps(512);
+  const groundMat = new T.MeshStandardMaterial({
+    map: terrainMaps.map,
+    roughnessMap: terrainMaps.roughnessMap,
+    normalMap: terrainMaps.normalMap,
+    normalScale: new T.Vector2(1.4, 1.4),
+    roughness: 1.0,
+    metalness: 0.0,
+  });
   const ground = new T.Mesh(new T.PlaneGeometry(16000, 16000), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.35;
   ground.receiveShadow = true;
   scene.add(ground);
 
-  // Patchwork Agricultural Fields
-  const fieldColors = [0x6e7d41, 0x9b864f, 0x896e46, 0x778946, 0x5c6f3a, 0xa8925a];
-  const fieldGeo = new T.BoxGeometry(1, 0.22, 1);
-  const fields = new T.InstancedMesh(fieldGeo, new T.MeshStandardMaterial({ roughness: 0.95 }), 380);
+  // Subtle macro agricultural patches (blended softly with terrain roughness/normal)
+  const fieldColors = [0x5d6d37, 0x8b7644, 0x7b633c, 0x67793d, 0x4f6132];
+  const fieldGeo = new T.PlaneGeometry(1, 1);
+  const fields = new T.InstancedMesh(fieldGeo, new T.MeshStandardMaterial({
+    roughness: 0.94, transparent: true, opacity: 0.42,
+  }), 260);
   fields.receiveShadow = true;
   const dummy = new T.Object3D();
   let fIdx = 0;
-  for (let i = -10; i <= 10 && fIdx < 380; i++) {
-    for (let j = -10; j <= 8 && fIdx < 380; j++) {
+  for (let i = -9; i <= 9 && fIdx < 260; i++) {
+    for (let j = -9; j <= 7 && fIdx < 260; j++) {
       if (Math.abs(i) <= 1 && j <= 1 && j >= -10) continue;
-      dummy.position.set(i * 340 + (rand() - 0.5) * 40, -0.26, j * 380 + (rand() - 0.5) * 40);
-      dummy.rotation.set(0, (rand() - 0.5) * 0.08, 0);
-      dummy.scale.set(310 + rand() * 30, 1, 340 + rand() * 30);
+      dummy.position.set(i * 380 + (rand() - 0.5) * 60, -0.28, j * 410 + (rand() - 0.5) * 60);
+      dummy.rotation.set(-Math.PI / 2, 0, (rand() - 0.5) * 0.14);
+      dummy.scale.set(320 + rand() * 80, 340 + rand() * 90, 1);
       dummy.updateMatrix();
       fields.setMatrixAt(fIdx, dummy.matrix);
       fields.setColorAt(fIdx, new T.Color(fieldColors[Math.floor(rand() * fieldColors.length)]));
@@ -108,46 +283,35 @@ export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.gl
   fields.count = fIdx;
   scene.add(fields);
 
-  // Surrounding Highland Mountains
-  const hillMat = new T.MeshStandardMaterial({ color: 0x4f6860, roughness: 0.98 });
-  for (let i = 0; i < 52; i++) {
-    const angle = (i / 52) * Math.PI * 2 + rand() * 0.1;
-    const dist = 4200 + rand() * 1900;
-    const r = 750 + rand() * 980;
-    const h = 320 + rand() * 880;
-    const hill = new T.Mesh(new T.ConeGeometry(r, h, 8), hillMat);
-    hill.position.set(Math.sin(angle) * dist, h * 0.32 - 40, Math.cos(angle) * dist - 900);
-    hill.rotation.y = rand() * Math.PI;
-    scene.add(hill);
-  }
+  // Displaced fBM Highland Mountains & Realistic Shader Lake
+  buildDisplacedMountainRing(scene);
+  const waterUniforms = buildRealisticLake(scene);
 
-  // Shimmering Highland Reservoir
-  const lakeMat = new T.MeshStandardMaterial({ color: 0x265c7e, roughness: 0.18, metalness: 0.35 });
-  const lake = new T.Mesh(new T.CircleGeometry(720, 32), lakeMat);
-  lake.rotation.x = -Math.PI / 2;
-  lake.scale.set(1.4, 0.72, 1);
-  lake.position.set(-1450, -0.15, -1650);
-  scene.add(lake);
-
-  // Main Asphalt Runway (FWKI RWY 14/32)
-  const rwyTex = createRunwayTexture(length, width);
-  const rwyMat = new T.MeshStandardMaterial({ map: rwyTex, roughness: 0.72, metalness: 0.05 });
+  // === Weathered PBR Runway ===
+  const rwyPBR = createRunwayPBR(length, width);
+  const rwyMat = new T.MeshStandardMaterial({
+    map: rwyPBR.map,
+    roughnessMap: rwyPBR.roughnessMap,
+    roughness: 0.82,
+    metalness: 0.08,
+  });
   const runway = new T.Mesh(new T.PlaneGeometry(width, length), rwyMat);
   runway.rotation.x = -Math.PI / 2;
   runway.position.set(0, 0.04, -length / 2);
   runway.receiveShadow = true;
   scene.add(runway);
 
-  // Runway paved shoulders (cleanly below runway plane)
-  const shoulderMat = new T.MeshStandardMaterial({ color: 0x3b3f44, roughness: 0.88 });
-  const shoulder = new T.Mesh(new T.PlaneGeometry(width + 14, length + 80), shoulderMat);
+  const shoulder = new T.Mesh(
+    new T.PlaneGeometry(width + 14, length + 80),
+    new T.MeshStandardMaterial({ color: 0x35393e, roughness: 0.9 })
+  );
   shoulder.rotation.x = -Math.PI / 2;
   shoulder.position.set(0, 0.0, -length / 2);
   shoulder.receiveShadow = true;
   scene.add(shoulder);
 
-  // Apron & Taxiways (starting CLEANLY at runway edge x = width/2 + 7 — ZERO overlap on runway!)
-  const taxiMat = new T.MeshStandardMaterial({ color: 0x454b52, roughness: 0.85 });
+  // Apron & Taxiways (strictly outside runway edge)
+  const taxiMat = new T.MeshStandardMaterial({ color: 0x41474e, roughness: 0.86 });
   const apron = new T.Mesh(new T.PlaneGeometry(240, 820), taxiMat);
   apron.rotation.x = -Math.PI / 2;
   apron.position.set(220, 0.01, -980);
@@ -163,10 +327,18 @@ export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.gl
     scene.add(tw);
   }
 
-  // === Real Modelled Kamuzu International Airport Terminal (kia-terminal.glb) ===
+  // === Real Modelled Kamuzu International Airport Terminal + Interior-Mapped Glass ===
   const wallMat = new T.MeshStandardMaterial({ color: 0xd9cbb4, roughness: 0.82 });
-  const roofMat = new T.MeshStandardMaterial({ color: 0x4f5c66, roughness: 0.65, metalness: 0.2 });
-  const glassMat = new T.MeshStandardMaterial({ color: 0x1e405d, roughness: 0.15, metalness: 0.65 });
+  const roofMat = new T.MeshStandardMaterial({ color: 0x4f5c66, roughness: 0.55, metalness: 0.35 });
+  const interiorGlassTex = createInteriorGlassTexture(256);
+  const glassMat = new T.MeshStandardMaterial({
+    map: interiorGlassTex,
+    emissiveMap: interiorGlassTex,
+    emissive: new T.Color(0xffe0a8),
+    emissiveIntensity: 0.25,
+    roughness: 0.08,
+    metalness: 0.72,
+  });
 
   const fallbackTerminal = new T.Group();
   const term = new T.Mesh(new T.BoxGeometry(88, 16, 260), wallMat);
@@ -194,9 +366,7 @@ export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.gl
     model.rotation.y = Math.PI / 2;
     scene.remove(fallbackTerminal);
     scene.add(model);
-  }).catch(() => {
-    // Keep clean fallback terminal if GLB unavailable
-  });
+  }).catch(() => {});
 
   // Hangars
   for (let i = 0; i < 4; i++) {
@@ -225,11 +395,11 @@ export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.gl
   beacon.position.set(175, 56, -740);
   scene.add(beacon);
 
-  // Runway Edge, Threshold & Approach Lighting System (ALS)
-  const edgeMat = new T.MeshBasicMaterial({ color: 0xffeeb5 });
-  const threshGreenMat = new T.MeshBasicMaterial({ color: 0x30d158 });
-  const endRedMat = new T.MeshBasicMaterial({ color: 0xff3b30 });
-  const alsWhiteMat = new T.MeshBasicMaterial({ color: 0xffffff });
+  // Runway Edge, Threshold & ALS Lights (HDR emissive boost triggers subtle bloom at night!)
+  const edgeMat = new T.MeshBasicMaterial({ color: new T.Color(2.2, 1.9, 1.1) });
+  const threshGreenMat = new T.MeshBasicMaterial({ color: new T.Color(0.3, 2.4, 0.8) });
+  const endRedMat = new T.MeshBasicMaterial({ color: new T.Color(2.6, 0.25, 0.2) });
+  const alsWhiteMat = new T.MeshBasicMaterial({ color: new T.Color(2.4, 2.4, 2.5) });
   const lampGeo = new T.SphereGeometry(0.65, 8, 6);
   for (let z = 0; z >= -length; z -= 65) {
     for (const side of [-1, 1]) {
@@ -246,14 +416,13 @@ export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.gl
   const rabbitMeshes = [];
   for (let i = 1; i <= 14; i++) {
     const z = i * 52;
-    const isCrossbar = i === 5 || i === 10;
-    const span = isCrossbar ? 18 : 6;
+    const span = i === 5 || i === 10 ? 18 : 6;
     for (let x = -span; x <= span; x += 4.5) {
       const m = new T.Mesh(new T.SphereGeometry(0.85, 8, 6), alsWhiteMat);
       m.position.set(x, 1.1, z);
       scene.add(m);
     }
-    const strobe = new T.Mesh(new T.SphereGeometry(1.3, 8, 6), new T.MeshBasicMaterial({ color: 0xe6f7ff }));
+    const strobe = new T.Mesh(new T.SphereGeometry(1.3, 8, 6), new T.MeshBasicMaterial({ color: new T.Color(2.8, 3.0, 3.2) }));
     strobe.position.set(0, 1.8, z);
     scene.add(strobe);
     rabbitMeshes.push(strobe);
@@ -262,7 +431,7 @@ export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.gl
   // Real 4-Light PAPI (3.0° Glideslope)
   const papiAnglesDeg = [3.5, 3.17, 2.83, 2.5];
   const papiLights = papiAnglesDeg.map((angle, idx) => {
-    const mat = new T.MeshBasicMaterial({ color: 0xffffff });
+    const mat = new T.MeshBasicMaterial({ color: new T.Color(2.6, 2.5, 2.3) });
     const housing = new T.Mesh(new T.BoxGeometry(2.2, 1.2, 1.4), new T.MeshStandardMaterial({ color: 0x1e2226 }));
     housing.position.set(-width / 2 - 14 - idx * 6.5, 1.2, AIRCRAFT.aimPointZ);
     scene.add(housing);
@@ -272,32 +441,46 @@ export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.gl
     return { angle, mat, bulb };
   });
 
-  // Instanced Trees
-  const treeCount = 1200;
-  const treeGeo = new T.ConeGeometry(1, 2.4, 7);
-  const treeMat = new T.MeshStandardMaterial({ roughness: 0.92 });
-  const trees = new T.InstancedMesh(treeGeo, treeMat, treeCount);
-  trees.receiveShadow = true;
+  // === Realistic Instanced Foliage (Soft Spherical-Normal Canopies + Trunks — NO sharp cones!) ===
+  const treeCount = 1100;
+  const canopyGeo = new T.DodecahedronGeometry(1.15, 1);
+  // Smooth outward spherical normals so canopies catch sunlight volumetrically!
+  const cn = canopyGeo.attributes.normal;
+  const cp = canopyGeo.attributes.position;
+  for (let i = 0; i < cp.count; i++) {
+    const v = new T.Vector3(cp.getX(i), cp.getY(i) + 0.25, cp.getZ(i)).normalize();
+    cn.setXYZ(i, v.x, v.y, v.z);
+  }
+  const trunkGeo = new T.CylinderGeometry(0.18, 0.28, 1.6, 6);
+  const canopies = new T.InstancedMesh(canopyGeo, new T.MeshStandardMaterial({ roughness: 0.84 }), treeCount);
+  const trunks = new T.InstancedMesh(trunkGeo, new T.MeshStandardMaterial({ color: 0x4b3b2c, roughness: 0.95 }), treeCount);
+  canopies.receiveShadow = true;
   let tIdx = 0;
   for (let i = 0; i < treeCount; i++) {
     const side = i % 2 ? 1 : -1;
-    const x = side * (72 + rand() * 1850);
+    const x = side * (72 + rand() * 1900);
     const z = rand() * 4400 - 3800;
     if (x > 110 && x < 390 && z < -250 && z > -1500) continue;
-    const s = 4 + rand() * 8.5;
-    dummy.position.set(x, s * 1.05, z);
+    const s = 3.6 + rand() * 6.8;
+    // Trunk
+    dummy.position.set(x, s * 0.75, z);
     dummy.rotation.set(0, rand() * Math.PI, 0);
-    dummy.scale.set(s * 0.72, s, s * 0.72);
+    dummy.scale.set(s * 0.65, s, s * 0.65);
     dummy.updateMatrix();
-    trees.setMatrixAt(tIdx, dummy.matrix);
-    trees.setColorAt(tIdx, new T.Color().setHSL(0.24 + rand() * 0.08, 0.36, 0.19 + rand() * 0.11));
+    trunks.setMatrixAt(tIdx, dummy.matrix);
+    // Broad African savanna acacia / canopy crown
+    dummy.position.set(x, s * 1.48, z);
+    dummy.scale.set(s * (1.05 + rand() * 0.35), s * (0.58 + rand() * 0.28), s * (1.05 + rand() * 0.35));
+    dummy.updateMatrix();
+    canopies.setMatrixAt(tIdx, dummy.matrix);
+    canopies.setColorAt(tIdx, new T.Color().setHSL(0.24 + rand() * 0.08, 0.34, 0.20 + rand() * 0.12));
     tIdx++;
   }
-  trees.count = tIdx;
-  scene.add(trees);
+  canopies.count = trunks.count = tIdx;
+  scene.add(trunks, canopies);
 
   // Aircraft Ground Shadow
-  const shadowMat = new T.MeshBasicMaterial({ color: 0x161b20, transparent: true, opacity: 0.42, depthWrite: false });
+  const shadowMat = new T.MeshBasicMaterial({ color: 0x101418, transparent: true, opacity: 0.45, depthWrite: false });
   const shadow = new T.Mesh(new T.CircleGeometry(1, 32), shadowMat);
   shadow.rotation.x = -Math.PI / 2;
   shadow.scale.set(16, 7.5, 1);
@@ -305,17 +488,26 @@ export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.gl
   scene.add(shadow);
 
   let animTime = 0;
-  function update(dt, state, weatherPreset) {
+  function update(dt, state, weatherPreset, sunDir = null) {
     animTime += dt;
+    waterUniforms.uTime.value = animTime;
+    waterUniforms.uSkyColor.value.setHex(weatherPreset.skyHorizon);
+    waterUniforms.uSunColor.value.setHex(weatherPreset.sunColor);
+    if (sunDir) waterUniforms.uSunDir.value.copy(sunDir);
+
+    // Night interior glass glow ramps up smoothly after dusk!
+    glassMat.emissiveIntensity = 0.18 + weatherPreset.nightFactor * 1.45;
+
     shadow.position.set(state.x, 0.08, state.z);
     shadow.rotation.z = -state.heading;
-    const nightDim = 1 - weatherPreset.nightFactor * 0.7;
-    shadowMat.opacity = 0.42 * nightDim * Math.exp(-Math.max(0, state.y) / 36);
+    const nightDim = 1 - weatherPreset.nightFactor * 0.72;
+    shadowMat.opacity = 0.45 * nightDim * Math.exp(-Math.max(0, state.y) / 36);
 
     const distToAim = Math.max(40, state.z - AIRCRAFT.aimPointZ);
     const gsDeg = Math.atan2(Math.max(0, state.y), distToAim) * RAD;
     for (const p of papiLights) {
-      p.mat.color.setHex(gsDeg >= p.angle ? 0xfff8ee : 0xff2d20);
+      if (gsDeg >= p.angle) p.mat.color.setRGB(2.6, 2.5, 2.2);
+      else p.mat.color.setRGB(2.8, 0.22, 0.18);
       p.bulb.scale.setScalar(1 + (weatherPreset.nightFactor + (weatherPreset.fogDensity > 0.0008 ? 0.8 : 0)) * 0.6);
     }
 
@@ -328,8 +520,8 @@ export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.gl
     });
 
     beaconMat.color.setHex(Math.sin(animTime * 4) > 0.2 ? 0xff3b30 : 0x55120e);
-    rwyMat.roughness = weatherPreset.wetRunway ? 0.22 : 0.74;
-    rwyMat.metalness = weatherPreset.wetRunway ? 0.35 : 0.05;
+    rwyMat.roughness = weatherPreset.wetRunway ? 0.18 : 0.82;
+    rwyMat.metalness = weatherPreset.wetRunway ? 0.45 : 0.08;
   }
 
   return { update };

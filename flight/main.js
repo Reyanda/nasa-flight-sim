@@ -1,4 +1,8 @@
 import * as T from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { airliner } from '../airliner.js';
 import {
   AIRCRAFT,
@@ -26,11 +30,18 @@ let hudEnabled = true;
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(58, innerWidth / innerHeight, 0.12, 9500);
 const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.toneMapping = T.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMapping = T.AgXToneMapping;
+renderer.toneMappingExposure = 1.02;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
+
+// === Physically-Based HDR Post-Processing (Subtle Bloom + AgX Output) ===
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new T.Vector2(innerWidth, innerHeight), 0.14, 0.42, 1.08);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
 
 function resize() {
   const dpr = Math.min(devicePixelRatio || 1, 1.75);
@@ -38,6 +49,8 @@ function resize() {
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(dpr);
   renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  bloomPass.setSize(innerWidth, innerHeight);
   if (hudCanvas && hudCtx) {
     hudCanvas.width = Math.round(innerWidth * dpr);
     hudCanvas.height = Math.round(innerHeight * dpr);
@@ -47,8 +60,8 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-// === World, Weather, Aircraft, Cockpit & GTAA Captain Pilot ===
-const weather = createWeatherSystem(scene);
+// === World, Weather (with PMREM Image-Based Lighting), Aircraft, Cockpit & GTAA Captain ===
+const weather = createWeatherSystem(scene, renderer);
 const env = createEnvironment(scene);
 
 const aircraft = new T.Group();
@@ -360,7 +373,7 @@ function updateSceneObjects(dt) {
   const vSpeeds = computeVSpeeds(state.massKg, state.flaps);
   cockpit.update(state, vSpeeds, p);
   pilot.update(state);
-  env.update(dt, state, p);
+  env.update(dt, state, p, weather.sunDirection);
   updateCamera();
   weather.update(dt, camera.position, state.windX, state.windZ);
 }
@@ -422,7 +435,7 @@ function animate(now) {
   updateSceneObjects(dt);
   updateAudio(state);
   updateHUD();
-  renderer.render(scene, camera);
+  composer.render();
   requestAnimationFrame(animate);
 }
 
@@ -455,7 +468,7 @@ window.advanceTime = (ms) => {
   for (let i = 0; i < steps; i++) stepSimulation(1 / 60);
   updateSceneObjects(1 / 60);
   updateHUD();
-  renderer.render(scene, camera);
+  composer.render();
 };
 
 // Initial startup
