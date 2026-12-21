@@ -63,6 +63,21 @@ for (let i = 0; i < 60 * 32; i++) {
 }
 assert.ok(!tk.onGround && tk.y > 10, 'Aircraft must rotate and lift off cleanly');
 
+// 6. Anti-explosion / NaN recovery & hard world bounds
+const bad = createFlightState('approach');
+bad.x = Number.NaN;
+stepFlightPhysics(bad, { elevator: 0, aileron: 0, rudder: 0, brakes: 0 }, {}, 1 / 120);
+assert.ok(Number.isFinite(bad.x) && Number.isFinite(bad.y) && Number.isFinite(bad.z), 'NaN failsafe must recover');
+
+const oob = createFlightState('approach');
+oob.z = -99999; oob.vz = -9999;
+stepFlightPhysics(oob, { elevator: 0, aileron: 0, rudder: 0, brakes: 0 }, {}, 1 / 120);
+assert.ok(oob.z >= -18000 && Math.hypot(oob.vx, oob.vy, oob.vz) <= 325, 'World boundary & velocity clamps must hold');
+
+const wetG = createFlightState('takeoff');
+stepFlightPhysics(wetG, { elevator: 0, aileron: 0, rudder: 0, brakes: 0 }, { wetRunway: true }, 1 / 120);
+assert.equal(wetG.surface, 'WET ASPHALT', 'Surface material tag must track wet asphalt');
+
 console.log('PASS all NASA 6-DOF checks:', {
   slRho: +sl.rho.toFixed(3),
   fl350TempC: +fl350.tempC.toFixed(1),

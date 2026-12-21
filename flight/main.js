@@ -381,8 +381,8 @@ function gatherInput(dt) {
 
 function updateSceneObjects(dt) {
   const p = weather.getPreset();
-  // Position & orient aircraft (YXZ: heading -> pitch -> roll)
-  aircraft.position.set(state.x, state.y + AIRCRAFT.gearHeightM, state.z);
+  // Position & orient aircraft with live oleo gear strut compression (YXZ: heading -> pitch -> roll)
+  aircraft.position.set(state.x, state.y + AIRCRAFT.gearHeightM - (state.gearCompressionM || 0), state.z);
   aircraft.rotation.order = 'YXZ';
   aircraft.rotation.set(state.pitch, -state.heading, -state.roll);
 

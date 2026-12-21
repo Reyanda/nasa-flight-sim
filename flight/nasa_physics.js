@@ -198,6 +198,8 @@ export function createFlightState(mode = 'approach') {
     distToAimM: 0,
     distToThresholdM: 0,
     phase: mode,       // 'approach' | 'takeoff'
+    surface: 'ASPHALT',
+    gearCompressionM: 0,
     time: 0,
     touchdown: null,
     crashed: null,
@@ -396,8 +398,12 @@ export function stepFlightPhysics(s, input, weather, dt) {
     const muRoll = weather.wetRunway ? 0.028 : 0.022;
     const muBrake = weather.wetRunway ? 0.26 : 0.52;
     const onRunway = Math.abs(s.x) <= AIRCRAFT.runwayWidthM / 2 + 2 && s.z <= 20 && s.z >= -AIRCRAFT.runwayLengthM - 20;
+    s.surface = onRunway ? (weather.wetRunway ? 'WET ASPHALT' : 'ASPHALT') : 'GRASS';
     const muExtra = onRunway ? 0 : 0.12;
     const normalForce = Math.max(0, weightN - liftN * cosR);
+    // Simplified spring-damper oleo landing gear strut compression (0..0.35 m)
+    const targetComp = Math.min(0.35, (normalForce / (s.massKg * G0)) * 0.22);
+    s.gearCompressionM += (targetComp - s.gearCompressionM) * (1 - Math.exp(-14 * h));
     const speedHoriz = Math.hypot(s.vx, s.vz);
     if (speedHoriz > 0.2) {
       const friction = normalForce * (muRoll + muExtra + (s.brakes || (s.parkingBrake ? 1 : 0)) * muBrake);
@@ -409,19 +415,44 @@ export function stepFlightPhysics(s, input, weather, dt) {
     // Liftoff strictly requires positive nose rotation (pitch > 2.6°) AND lift > weight!
     if (liftN * cosR > weightN * 1.02 && s.pitch > 0.045 && s.iasKt > 115) {
       s.onGround = false;
+      s.surface = 'AIR';
+      s.gearCompressionM = 0;
       Fy = Math.max(12000, Fy);
       s.reverseThrust = false;
     } else {
       Fy = 0; // wheels remain firmly on runway until rotated!
     }
+  } else {
+    s.surface = 'AIR';
+    s.gearCompressionM *= Math.exp(-10 * h);
   }
+
+  // Anti-explosion angular-rate & linear velocity clamps
+  s.pitchRate = Math.max(-1.2, Math.min(1.2, s.pitchRate));
+  s.rollRate = Math.max(-1.8, Math.min(1.8, s.rollRate));
+  s.yawRate = Math.max(-1.2, Math.min(1.2, s.yawRate));
 
   s.vx += (Fx / s.massKg) * h;
   s.vy += (Fy / s.massKg) * h;
   s.vz += (Fz / s.massKg) * h;
+  const maxSpd = 320;
+  const vMag = Math.hypot(s.vx, s.vy, s.vz);
+  if (vMag > maxSpd) {
+    const k = maxSpd / vMag;
+    s.vx *= k; s.vy *= k; s.vz *= k;
+  }
   s.x += s.vx * h;
   s.y += s.vy * h;
   s.z += s.vz * h;
+
+  // Hard World Boundary, Altitude Ceiling & Kill-Plane / NaN Failsafe
+  if (!Number.isFinite(s.x) || !Number.isFinite(s.y) || !Number.isFinite(s.z)) {
+    s.x = 0; s.y = 120; s.z = 1200; s.vx = 0; s.vy = -3.8; s.vz = -72;
+  }
+  s.x = Math.max(-18000, Math.min(18000, s.x));
+  s.z = Math.max(-18000, Math.min(18000, s.z));
+  s.y = Math.min(15000, s.y);
+  if (s.y < -5) { s.y = 0; s.vy = 0; s.onGround = true; }
 
   if (s.onGround) {
     s.y = 0;
