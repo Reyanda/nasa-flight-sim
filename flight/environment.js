@@ -530,43 +530,57 @@ export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.gl
     return { angle, mat, bulb };
   });
 
-  // === Realistic Instanced Foliage (Soft Spherical-Normal Canopies + Trunks — NO sharp cones!) ===
-  const treeCount = 1100;
-  const canopyGeo = new T.DodecahedronGeometry(1.15, 1);
-  // Smooth outward spherical normals so canopies catch sunlight volumetrically!
-  const cn = canopyGeo.attributes.normal;
-  const cp = canopyGeo.attributes.position;
-  for (let i = 0; i < cp.count; i++) {
-    const v = new T.Vector3(cp.getX(i), cp.getY(i) + 0.25, cp.getZ(i)).normalize();
-    cn.setXYZ(i, v.x, v.y, v.z);
-  }
-  const trunkGeo = new T.CylinderGeometry(0.18, 0.28, 1.6, 6);
-  const canopies = new T.InstancedMesh(canopyGeo, new T.MeshStandardMaterial({ roughness: 0.84 }), treeCount);
-  const trunks = new T.InstancedMesh(trunkGeo, new T.MeshStandardMaterial({ color: 0x4b3b2c, roughness: 0.95 }), treeCount);
-  canopies.receiveShadow = true;
-  let tIdx = 0;
+  // === Real Modelled Instanced Trees (assets/tree.glb — bark + alpha-masked leaf cards!) ===
+  const treeCount = 720;
+  const treePlacements = [];
   for (let i = 0; i < treeCount; i++) {
     const side = i % 2 ? 1 : -1;
-    const x = side * (72 + rand() * 1900);
+    const x = side * (78 + rand() * 1900);
     const z = rand() * 4400 - 3800;
-    if (x > 110 && x < 390 && z < -250 && z > -1500) continue;
-    const s = 3.6 + rand() * 6.8;
-    // Trunk
-    dummy.position.set(x, s * 0.75, z);
-    dummy.rotation.set(0, rand() * Math.PI, 0);
-    dummy.scale.set(s * 0.65, s, s * 0.65);
-    dummy.updateMatrix();
-    trunks.setMatrixAt(tIdx, dummy.matrix);
-    // Broad African savanna acacia / canopy crown
-    dummy.position.set(x, s * 1.48, z);
-    dummy.scale.set(s * (1.05 + rand() * 0.35), s * (0.58 + rand() * 0.28), s * (1.05 + rand() * 0.35));
-    dummy.updateMatrix();
-    canopies.setMatrixAt(tIdx, dummy.matrix);
-    canopies.setColorAt(tIdx, new T.Color().setHSL(0.24 + rand() * 0.08, 0.34, 0.20 + rand() * 0.12));
-    tIdx++;
+    if (x > 110 && x < 395 && z < -250 && z > -1500) continue;
+    treePlacements.push({ x, z, h: 7.5 + rand() * 11.5, yaw: rand() * Math.PI * 2, shade: 0.84 + rand() * 0.30 });
   }
-  canopies.count = trunks.count = tIdx;
-  scene.add(trunks, canopies);
+
+  loader.loadAsync('./assets/tree.glb').then(({ scene: treeScene }) => {
+    treeScene.updateMatrixWorld(true);
+    const bounds = new T.Box3().setFromObject(treeScene);
+    const baseHeight = Math.max(0.5, bounds.max.y - bounds.min.y);
+    const minY = bounds.min.y;
+
+    treeScene.traverse((n) => {
+      if (!n.isMesh) return;
+      const mat = n.material.clone();
+      if (/leaf|leaves|foliage|canopy/i.test(n.name + ' ' + mat.name) || mat.transparent || mat.map) {
+        if (mat.transparent) {
+          mat.transparent = false;
+          mat.alphaTest = 0.42;
+        }
+        mat.side = T.DoubleSide;
+      }
+      mat.needsUpdate = true;
+
+      const inst = new T.InstancedMesh(n.geometry, mat, treePlacements.length);
+      inst.receiveShadow = true;
+      inst.castShadow = false;
+      const matBase = n.matrixWorld.clone();
+      const m = new T.Matrix4();
+      const q = new T.Quaternion();
+      const sc = new T.Vector3();
+      const p = new T.Vector3();
+      const yAxis = new T.Vector3(0, 1, 0);
+
+      treePlacements.forEach((tp, idx) => {
+        const k = tp.h / baseHeight;
+        q.setFromAxisAngle(yAxis, tp.yaw);
+        sc.set(k, k, k);
+        p.set(tp.x, -minY * k - 0.35, tp.z);
+        m.compose(p, q, sc).multiply(matBase);
+        inst.setMatrixAt(idx, m);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      scene.add(inst);
+    });
+  }).catch(() => {});
 
   // Aircraft Ground Shadow
   const shadowMat = new T.MeshBasicMaterial({ color: 0x101418, transparent: true, opacity: 0.45, depthWrite: false });
