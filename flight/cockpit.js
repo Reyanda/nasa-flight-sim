@@ -292,19 +292,35 @@ export function createCockpit(aircraftGroup) {
     ctx.beginPath(); ctx.moveTo(cx + hw - 22, gsY); ctx.lineTo(cx + hw - 13, gsY - 9); ctx.lineTo(cx + hw - 4, gsY); ctx.lineTo(cx + hw - 13, gsY + 9); ctx.closePath(); ctx.fill();
     ctx.restore();
 
-    // Airspeed Tape (left)
-    ctx.fillStyle = 'rgba(20,26,34,0.9)';
+    // Airspeed Tape (left) with authentic ASI color arcs (White flap, Green normal, Yellow caution, Red VMO)
+    ctx.fillStyle = 'rgba(20,26,34,0.92)';
     ctx.fillRect(10, 74, 72, 340);
     ctx.strokeStyle = '#7e90a6';
     ctx.strokeRect(10, 74, 72, 340);
+    ctx.fillStyle = '#ff453a'; ctx.fillRect(77, 74, 4, 48);      // Redline VMO
+    ctx.fillStyle = '#ffd60a'; ctx.fillRect(77, 122, 4, 62);     // Yellow caution arc
+    ctx.fillStyle = '#30d158'; ctx.fillRect(77, 184, 4, 138);    // Green normal operating
+    ctx.fillStyle = '#f2f6fa'; ctx.fillRect(75, 290, 6, 124);    // White flap operating arc
     ctx.fillStyle = '#30d158';
     ctx.font = 'bold 24px monospace';
     ctx.textAlign = 'right';
-    ctx.fillText(Math.round(s.iasKt).toString(), 74, 252);
+    ctx.fillText(Math.round(s.iasKt).toString(), 72, 252);
     ctx.fillStyle = '#9db4cc';
     ctx.font = '14px monospace';
     ctx.fillText(`M.${Math.round(s.mach * 100)}`, 74, 434);
     ctx.fillText(`VREF ${vSpeeds.vREF}`, 78, 66);
+
+    // Slip / Skid Coordinator Ball ("step on the ball")
+    ctx.fillStyle = 'rgba(10,16,24,0.9)';
+    ctx.fillRect(cx - 42, cy + hh - 40, 84, 12);
+    ctx.strokeStyle = '#cfd8e3';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(cx - 42, cy + hh - 40, 84, 12);
+    ctx.beginPath(); ctx.moveTo(cx - 8, cy + hh - 40); ctx.lineTo(cx - 8, cy + hh - 28);
+    ctx.moveTo(cx + 8, cy + hh - 40); ctx.lineTo(cx + 8, cy + hh - 28); ctx.stroke();
+    const ballX = cx + Math.max(-32, Math.min(32, s.sideslipDeg * 2.2));
+    ctx.fillStyle = Math.abs(s.sideslipDeg) < 3 ? '#30d158' : '#ffd60a';
+    ctx.beginPath(); ctx.arc(ballX, cy + hh - 34, 5, 0, Math.PI * 2); ctx.fill();
 
     // Altitude Tape (right)
     ctx.fillStyle = 'rgba(20,26,34,0.9)';

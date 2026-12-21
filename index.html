@@ -103,6 +103,7 @@
       <button id="btn-gear" title="Toggle Gear (G)">Gear</button>
       <button id="btn-flaps" title="Cycle Flaps (K)">Flaps</button>
       <button id="btn-spd" title="Speedbrake (Space)">Spd</button>
+      <button id="btn-guide" title="Pilot Guide (?)">Guide</button>
       <button id="pause">Menu</button>
     </div>
   </header>
@@ -165,6 +166,17 @@
     </nav>
   </dialog>
 
-  <script type="module" src="./approach.js?v=10"></script>
+  <dialog class="glass" id="kneeboard">
+    <small>FAA / EASA FLIGHT TRAINING KNEEBOARD</small>
+    <h1>Pilot Manual &amp; Checklist</h1>
+    <p><strong>Golden Rule of Final Approach:</strong> <em>Pitch controls airspeed. Power controls descent rate.</em></p>
+    <p><strong>1. Takeoff &amp; Climb (RWY 14):</strong> Advance throttle to TOGA (<code>R</code>) → Hold centerline (<code>Q</code>/<code>E</code>) → <code>80 KT</code> airspeed alive → <code>V1 (132 KT)</code> GO → <code>VR (138 KT)</code> gently pull up (<code>↑</code>) to 10°–12° → Positive rate: Gear Up (<code>G</code>) → <code>V2+10</code>: Retract Flaps (<code>K</code>).</p>
+    <p><strong>2. Final Approach (ILS 14):</strong> Flaps 25, Gear DN, hold <code>VREF (134 KT)</code>. Keep both HUD magenta diamonds centered (green when locked) &amp; PAPI 2-white / 2-red. At <code>50 ft</code>, gently flare (+3° to +5°) and idle throttle (<code>F</code>).</p>
+    <p><strong>3. Rollout:</strong> Ground spoilers deploy automatically. Engage Reverse Thrust (<code>X</code>) and hold Wheel Brakes (<code>B</code>).</p>
+    <p><strong>4. Controls &amp; HOTAS:</strong> Gamepad/HOTAS axes supported automatically. Drag mouse inside cockpit for Free-Look (double-click or <code>V</code> resets). Pitch trim: <code>T</code>/<code>Y</code>. Stall recovery: nose down, full power, wings level.</p>
+    <nav><button class="primary" id="close-guide">Back to Cockpit</button></nav>
+  </dialog>
+
+  <script type="module" src="./approach.js?v=11"></script>
 </body>
 </html>

@@ -21,6 +21,7 @@ import { createEnvironment } from './environment.js';
 import { createCockpit } from './cockpit.js';
 import { loadCaptainPilot } from './pilot.js';
 import { drawCockpitHUD } from './hud.js';
+import { createFlightAudio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -106,41 +107,25 @@ loadCaptainPilot(cockpit).then((p) => {
   }
 });
 
-// === Web Audio Synthesizer (subtle, realistic turbofan + wind + alerts) ===
-let audioCtx = null;
-let engineOsc = null, engineGain = null, warnOsc = null, warnGain = null;
-function initAudio() {
-  if (audioCtx) return;
-  try {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    engineOsc = audioCtx.createOscillator();
-    engineOsc.type = 'sawtooth';
-    engineOsc.frequency.value = 65;
-    const lp = audioCtx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 210;
-    engineGain = audioCtx.createGain();
-    engineGain.gain.value = 0.0;
-    engineOsc.connect(lp).connect(engineGain).connect(audioCtx.destination);
-    engineOsc.start();
+// === Physics-Driven Web Audio Engine ===
+const flightAudio = createFlightAudio();
+function initAudio() { flightAudio.init(); }
+function updateAudio(s) { flightAudio.update(s, weather.getPreset(), running); }
 
-    warnOsc = audioCtx.createOscillator();
-    warnOsc.type = 'square';
-    warnOsc.frequency.value = 780;
-    warnGain = audioCtx.createGain();
-    warnGain.gain.value = 0.0;
-    warnOsc.connect(warnGain).connect(audioCtx.destination);
-    warnOsc.start();
-  } catch (_) {}
-}
-function updateAudio(s) {
-  if (!audioCtx || !engineGain) return;
-  const now = audioCtx.currentTime;
-  engineOsc.frequency.setTargetAtTime(52 + s.n1 * 95, now, 0.08);
-  engineGain.gain.setTargetAtTime(running ? 0.015 + s.n1 * 0.045 : 0.004, now, 0.1);
-  const beep = running && (s.stallWarning || s.pullUpWarning) && Math.sin(s.time * 18) > 0;
-  warnGain.gain.setTargetAtTime(beep ? 0.028 : 0.0, now, 0.02);
-}
+// === Cockpit Free-Look (Mouse Drag) ===
+let lookYaw = 0, lookPitch = 0, draggingLook = false, lastMouseX = 0, lastMouseY = 0;
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (currentView !== 'cockpit') return;
+  draggingLook = true; lastMouseX = e.clientX; lastMouseY = e.clientY;
+});
+window.addEventListener('pointermove', (e) => {
+  if (!draggingLook || currentView !== 'cockpit') return;
+  lookYaw = Math.max(-1.05, Math.min(1.05, lookYaw - (e.clientX - lastMouseX) * 0.0045));
+  lookPitch = Math.max(-0.45, Math.min(0.45, lookPitch - (e.clientY - lastMouseY) * 0.0038));
+  lastMouseX = e.clientX; lastMouseY = e.clientY;
+});
+window.addEventListener('pointerup', () => { draggingLook = false; });
+renderer.domElement.addEventListener('dblclick', () => { lookYaw = 0; lookPitch = 0; });
 
 // === State & Input ===
 let state = createFlightState('approach');
@@ -225,6 +210,11 @@ if ($('btn-gear')) $('btn-gear').onclick = () => { state.gearDown = !state.gearD
 if ($('btn-flaps')) $('btn-flaps').onclick = () => { state.flaps = (state.flaps + 1) % FLAP_DETENTS.length; };
 if ($('btn-spd')) $('btn-spd').onclick = () => { state.spoiler = state.spoiler > 0.5 ? 0 : 1; };
 if ($('btn-hud')) $('btn-hud').onclick = () => { hudEnabled = !hudEnabled; };
+if ($('btn-guide')) $('btn-guide').onclick = () => {
+  const k = $('kneeboard');
+  if (k) k.open ? k.close() : k.showModal();
+};
+if ($('close-guide')) $('close-guide').onclick = () => $('kneeboard')?.close();
 if ($('btn-cam')) $('btn-cam').onclick = () => {
   const idx = (VIEW_ORDER.indexOf(currentView) + 1) % VIEW_ORDER.length;
   currentView = VIEW_ORDER[idx];
@@ -251,6 +241,14 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (k === 'h') { hudEnabled = !hudEnabled; return; }
+  if (k === 'v') { lookYaw = 0; lookPitch = 0; return; }
+  if (k === 't') { state.trim = Math.max(-0.25, state.trim - 0.02); return; }
+  if (k === 'y') { state.trim = Math.min(0.25, state.trim + 0.02); return; }
+  if (k === '?' || e.key === '/') {
+    const kb = $('kneeboard');
+    if (kb) kb.open ? kb.close() : kb.showModal();
+    return;
+  }
   if (k === 'g') { state.gearDown = !state.gearDown; return; }
   if (k === 'k' || k === ']') { state.flaps = Math.min(FLAP_DETENTS.length - 1, state.flaps + 1); return; }
   if (k === '[') { state.flaps = Math.max(0, state.flaps - 1); return; }
@@ -295,9 +293,9 @@ function updateCamera() {
   aircraft.updateMatrixWorld(true);
 
   if (currentView === 'cockpit') {
-    // Captain eye view: panoramic runway/sky windshield + collimated HUD + live PFD/ND/EICAS
+    // Captain eye view with mouse-drag Free-Look head tracking (double-click or V to re-center)
     camPos.set(-0.14, 0.91, -15.10);
-    camTarget.set(-0.14, 0.18, -22.5);
+    camTarget.set(-0.14 + Math.sin(lookYaw) * 7.5, 0.18 + Math.sin(lookPitch) * 6.5, -15.10 - Math.cos(lookYaw) * 7.5);
     aircraft.localToWorld(camPos);
     aircraft.localToWorld(camTarget);
     camera.fov = 66;
@@ -345,11 +343,31 @@ function updateCamera() {
   camera.updateProjectionMatrix();
 }
 
-// === Step Simulation ===
+// === Step Simulation (Keyboard + Browser Gamepad/HOTAS API + 120 Hz Fixed Timestep) ===
+function readGamepad() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const gp = pads.find((p) => p && p.connected);
+  if (!gp) return null;
+  const dead = (v) => (Math.abs(v) < 0.04 ? 0 : v);
+  return {
+    roll: dead(gp.axes[0] || 0),
+    pitch: dead(-(gp.axes[1] || 0)),
+    yaw: dead(gp.axes[2] || 0),
+    brakes: gp.buttons[0]?.pressed ? 1.0 : 0.0,
+  };
+}
+
 function gatherInput(dt) {
-  const pitchIn = (Number(keys.has('arrowup') || keys.has('s')) - Number(keys.has('arrowdown') || keys.has('w')));
-  const rollIn = (Number(keys.has('arrowright') || keys.has('d')) - Number(keys.has('arrowleft') || keys.has('a')));
-  const yawIn = (Number(keys.has('e')) - Number(keys.has('q')));
+  const gp = readGamepad();
+  const pitchIn = gp && Math.abs(gp.pitch) > 0
+    ? gp.pitch
+    : (Number(keys.has('arrowup') || keys.has('s')) - Number(keys.has('arrowdown') || keys.has('w')));
+  const rollIn = gp && Math.abs(gp.roll) > 0
+    ? gp.roll
+    : (Number(keys.has('arrowright') || keys.has('d')) - Number(keys.has('arrowleft') || keys.has('a')));
+  const yawIn = gp && Math.abs(gp.yaw) > 0
+    ? gp.yaw
+    : (Number(keys.has('e')) - Number(keys.has('q')));
   const thrIn = (Number(keys.has('r') || keys.has('=')) - Number(keys.has('f') || keys.has('-')));
   if (thrIn !== 0) {
     state.throttle = Math.max(0, Math.min(1, state.throttle + thrIn * 0.45 * dt));
@@ -358,7 +376,7 @@ function gatherInput(dt) {
     elevator: T.MathUtils.damp(state.elevator, pitchIn * 0.85, 7, dt),
     aileron: T.MathUtils.damp(state.aileron, rollIn * 0.85, 8, dt),
     rudder: T.MathUtils.damp(state.rudder, yawIn * 0.9, 8, dt),
-    brakes: keys.has('b') ? 1.0 : 0.0,
+    brakes: keys.has('b') || (gp && gp.brakes) ? 1.0 : 0.0,
   };
 }
 
@@ -428,10 +446,17 @@ function updateHUD() {
   }
 }
 
+const PHYSICS_DT = 1 / 120; // Fixed 120 Hz aerodynamics timestep decoupled from render rate
+let physicsAccum = 0;
 let lastTime = performance.now();
 function stepSimulation(dt) {
-  const input = gatherInput(dt);
-  stepFlightPhysics(state, input, weather.getPreset(), dt);
+  physicsAccum = Math.min(0.1, physicsAccum + dt);
+  while (physicsAccum >= PHYSICS_DT) {
+    const input = gatherInput(PHYSICS_DT);
+    stepFlightPhysics(state, input, weather.getPreset(), PHYSICS_DT);
+    physicsAccum -= PHYSICS_DT;
+    if (state.touchdown || state.crashed) { physicsAccum = 0; break; }
+  }
   if (state.touchdown) {
     const td = state.touchdown;
     showMenu(
