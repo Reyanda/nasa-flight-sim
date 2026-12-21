@@ -1,5 +1,9 @@
 import * as T from 'three';
-import { AIRCRAFT, DEG, RAD } from './nasa_physics.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { AIRCRAFT, RAD } from './nasa_physics.js';
+
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
 function createRunwayTexture(lengthM, widthM) {
   const w = 512;
@@ -9,11 +13,9 @@ function createRunwayTexture(lengthM, widthM) {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
 
-  // Weathered dark asphalt base
   ctx.fillStyle = '#31363b';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle asphalt grain & tire rubber marks
   let seed = 42;
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (let i = 0; i < 6500; i++) {
@@ -21,7 +23,6 @@ function createRunwayTexture(lengthM, widthM) {
     ctx.fillStyle = `rgba(${shade},${shade + 2},${shade + 4},0.22)`;
     ctx.fillRect(rand() * w, rand() * h, 2 + rand() * 3, 2 + rand() * 14);
   }
-  // Touchdown rubber skid streaks
   const grad = ctx.createLinearGradient(0, h * 0.72, 0, h * 0.96);
   grad.addColorStop(0, 'rgba(18,20,22,0)');
   grad.addColorStop(0.5, 'rgba(18,20,22,0.52)');
@@ -34,11 +35,9 @@ function createRunwayTexture(lengthM, widthM) {
   const yFromThresh = (m) => h - m * pxPerM_Y;
 
   ctx.fillStyle = '#f4f2ea';
-  // Edge stripes
   ctx.fillRect(14, 0, 10, h);
   ctx.fillRect(w - 24, 0, 10, h);
 
-  // Threshold piano keys (both ends)
   for (const fromStart of [true, false]) {
     for (let i = 1; i <= 6; i++) {
       const xOff = i * 3.1 * pxPerM_X;
@@ -50,7 +49,6 @@ function createRunwayTexture(lengthM, widthM) {
     }
   }
 
-  // Runway designation "14" near approach threshold
   ctx.save();
   ctx.fillStyle = '#f4f2ea';
   ctx.font = 'bold 78px sans-serif';
@@ -59,13 +57,11 @@ function createRunwayTexture(lengthM, widthM) {
   ctx.fillText('14', w / 2, yFromThresh(110));
   ctx.restore();
 
-  // Touchdown zone aiming point blocks (at 300 m past threshold)
   const aimY = yFromThresh(300);
   const aimH = 48 * pxPerM_Y;
   ctx.fillRect(w * 0.20, aimY - aimH / 2, w * 0.16, aimH);
   ctx.fillRect(w * 0.64, aimY - aimH / 2, w * 0.16, aimH);
 
-  // Centerline dashes
   for (let m = 180; m < lengthM - 180; m += 55) {
     ctx.fillRect(w / 2 - 4, yFromThresh(m + 28), 8, 28 * pxPerM_Y);
   }
@@ -76,13 +72,13 @@ function createRunwayTexture(lengthM, widthM) {
   return tex;
 }
 
-export function createEnvironment(scene) {
+export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.glb') {
   const length = AIRCRAFT.runwayLengthM;
   const width = AIRCRAFT.runwayWidthM;
   let seed = 355;
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
-  // === Broad Terrain Base ===
+  // Broad Terrain Base
   const groundMat = new T.MeshStandardMaterial({ color: 0x6f7f48, roughness: 0.96 });
   const ground = new T.Mesh(new T.PlaneGeometry(16000, 16000), groundMat);
   ground.rotation.x = -Math.PI / 2;
@@ -90,7 +86,7 @@ export function createEnvironment(scene) {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  // === Patchwork Agricultural Fields around Kamuzu International ===
+  // Patchwork Agricultural Fields
   const fieldColors = [0x6e7d41, 0x9b864f, 0x896e46, 0x778946, 0x5c6f3a, 0xa8925a];
   const fieldGeo = new T.BoxGeometry(1, 0.22, 1);
   const fields = new T.InstancedMesh(fieldGeo, new T.MeshStandardMaterial({ roughness: 0.95 }), 380);
@@ -99,7 +95,6 @@ export function createEnvironment(scene) {
   let fIdx = 0;
   for (let i = -10; i <= 10 && fIdx < 380; i++) {
     for (let j = -10; j <= 8 && fIdx < 380; j++) {
-      // Keep airport apron & runway clear
       if (Math.abs(i) <= 1 && j <= 1 && j >= -10) continue;
       dummy.position.set(i * 340 + (rand() - 0.5) * 40, -0.26, j * 380 + (rand() - 0.5) * 40);
       dummy.rotation.set(0, (rand() - 0.5) * 0.08, 0);
@@ -113,7 +108,7 @@ export function createEnvironment(scene) {
   fields.count = fIdx;
   scene.add(fields);
 
-  // === Surrounding Highland Mountains (Dowa / Mchinji hills horizon) ===
+  // Surrounding Highland Mountains
   const hillMat = new T.MeshStandardMaterial({ color: 0x4f6860, roughness: 0.98 });
   for (let i = 0; i < 52; i++) {
     const angle = (i / 52) * Math.PI * 2 + rand() * 0.1;
@@ -126,7 +121,7 @@ export function createEnvironment(scene) {
     scene.add(hill);
   }
 
-  // === Distant shimmering lake (Malawi highland reservoir) ===
+  // Shimmering Highland Reservoir
   const lakeMat = new T.MeshStandardMaterial({ color: 0x265c7e, roughness: 0.18, metalness: 0.35 });
   const lake = new T.Mesh(new T.CircleGeometry(720, 32), lakeMat);
   lake.rotation.x = -Math.PI / 2;
@@ -134,16 +129,16 @@ export function createEnvironment(scene) {
   lake.position.set(-1450, -0.15, -1650);
   scene.add(lake);
 
-  // === Main Asphalt Runway (FWKI RWY 14/32) ===
+  // Main Asphalt Runway (FWKI RWY 14/32)
   const rwyTex = createRunwayTexture(length, width);
   const rwyMat = new T.MeshStandardMaterial({ map: rwyTex, roughness: 0.72, metalness: 0.05 });
   const runway = new T.Mesh(new T.PlaneGeometry(width, length), rwyMat);
   runway.rotation.x = -Math.PI / 2;
-  runway.position.set(0, 0.02, -length / 2);
+  runway.position.set(0, 0.04, -length / 2);
   runway.receiveShadow = true;
   scene.add(runway);
 
-  // Runway paved shoulders
+  // Runway paved shoulders (cleanly below runway plane)
   const shoulderMat = new T.MeshStandardMaterial({ color: 0x3b3f44, roughness: 0.88 });
   const shoulder = new T.Mesh(new T.PlaneGeometry(width + 14, length + 80), shoulderMat);
   shoulder.rotation.x = -Math.PI / 2;
@@ -151,38 +146,57 @@ export function createEnvironment(scene) {
   shoulder.receiveShadow = true;
   scene.add(shoulder);
 
-  // Taxiway & Apron
+  // Apron & Taxiways (starting CLEANLY at runway edge x = width/2 + 7 — ZERO overlap on runway!)
   const taxiMat = new T.MeshStandardMaterial({ color: 0x454b52, roughness: 0.85 });
   const apron = new T.Mesh(new T.PlaneGeometry(240, 820), taxiMat);
   apron.rotation.x = -Math.PI / 2;
   apron.position.set(220, 0.01, -980);
   apron.receiveShadow = true;
   scene.add(apron);
+  const twStart = width / 2 + 7;
+  const twLen = 100 - twStart + 120;
   for (const tz of [-380, -1080, -2050, -3200]) {
-    const tw = new T.Mesh(new T.PlaneGeometry(170, 26), taxiMat);
+    const tw = new T.Mesh(new T.PlaneGeometry(twLen, 24), taxiMat);
     tw.rotation.x = -Math.PI / 2;
-    tw.position.set(95, 0.015, tz);
+    tw.position.set(twStart + twLen / 2, 0.015, tz);
     tw.receiveShadow = true;
     scene.add(tw);
   }
 
-  // === Airport Terminal, Hangars & ATC Control Tower ===
+  // === Real Modelled Kamuzu International Airport Terminal (kia-terminal.glb) ===
   const wallMat = new T.MeshStandardMaterial({ color: 0xd9cbb4, roughness: 0.82 });
   const roofMat = new T.MeshStandardMaterial({ color: 0x4f5c66, roughness: 0.65, metalness: 0.2 });
   const glassMat = new T.MeshStandardMaterial({ color: 0x1e405d, roughness: 0.15, metalness: 0.65 });
 
-  // Main Terminal
+  const fallbackTerminal = new T.Group();
   const term = new T.Mesh(new T.BoxGeometry(88, 16, 260), wallMat);
   term.position.set(300, 8, -980);
-  term.castShadow = true;
-  term.receiveShadow = true;
-  scene.add(term);
+  fallbackTerminal.add(term);
   const termRoof = new T.Mesh(new T.BoxGeometry(96, 2.5, 270), roofMat);
   termRoof.position.set(300, 17, -980);
-  scene.add(termRoof);
+  fallbackTerminal.add(termRoof);
   const termGlass = new T.Mesh(new T.BoxGeometry(2, 9, 240), glassMat);
   termGlass.position.set(256, 9, -980);
-  scene.add(termGlass);
+  fallbackTerminal.add(termGlass);
+  scene.add(fallbackTerminal);
+
+  loader.loadAsync(terminalUrl).then((gltf) => {
+    const model = gltf.scene;
+    model.traverse((n) => {
+      if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; }
+    });
+    const box = new T.Box3().setFromObject(model);
+    const size = box.getSize(new T.Vector3());
+    const maxHoriz = Math.max(size.x, size.z, 1);
+    const scale = 210 / maxHoriz;
+    model.scale.setScalar(scale);
+    model.position.set(295, -box.min.y * scale, -980);
+    model.rotation.y = Math.PI / 2;
+    scene.remove(fallbackTerminal);
+    scene.add(model);
+  }).catch(() => {
+    // Keep clean fallback terminal if GLB unavailable
+  });
 
   // Hangars
   for (let i = 0; i < 4; i++) {
@@ -211,12 +225,11 @@ export function createEnvironment(scene) {
   beacon.position.set(175, 56, -740);
   scene.add(beacon);
 
-  // === Runway Edge Lights, Threshold Lights & Approach Lighting System (ALS) ===
+  // Runway Edge, Threshold & Approach Lighting System (ALS)
   const edgeMat = new T.MeshBasicMaterial({ color: 0xffeeb5 });
   const threshGreenMat = new T.MeshBasicMaterial({ color: 0x30d158 });
   const endRedMat = new T.MeshBasicMaterial({ color: 0xff3b30 });
   const alsWhiteMat = new T.MeshBasicMaterial({ color: 0xffffff });
-
   const lampGeo = new T.SphereGeometry(0.65, 8, 6);
   for (let z = 0; z >= -length; z -= 65) {
     for (const side of [-1, 1]) {
@@ -225,13 +238,11 @@ export function createEnvironment(scene) {
       scene.add(m);
     }
   }
-  // Threshold green bar
   for (let x = -width / 2; x <= width / 2; x += 4.5) {
     const m = new T.Mesh(lampGeo, threshGreenMat);
     m.position.set(x, 0.7, 2);
     scene.add(m);
   }
-  // Approach Lighting System (ALS) leading up to threshold
   const rabbitMeshes = [];
   for (let i = 1; i <= 14; i++) {
     const z = i * 52;
@@ -248,9 +259,7 @@ export function createEnvironment(scene) {
     rabbitMeshes.push(strobe);
   }
 
-  // === Real 4-Light PAPI (Precision Approach Path Indicator) ===
-  // Located left of runway beside aim point (z = -300).
-  // Angles for 3.0 deg glideslope: 2.5°, 2.83°, 3.17°, 3.5°
+  // Real 4-Light PAPI (3.0° Glideslope)
   const papiAnglesDeg = [3.5, 3.17, 2.83, 2.5];
   const papiLights = papiAnglesDeg.map((angle, idx) => {
     const mat = new T.MeshBasicMaterial({ color: 0xffffff });
@@ -263,19 +272,17 @@ export function createEnvironment(scene) {
     return { angle, mat, bulb };
   });
 
-  // === Instanced Trees (savanna acacia & highland pines) ===
+  // Instanced Trees
   const treeCount = 1200;
   const treeGeo = new T.ConeGeometry(1, 2.4, 7);
   const treeMat = new T.MeshStandardMaterial({ roughness: 0.92 });
   const trees = new T.InstancedMesh(treeGeo, treeMat, treeCount);
-  trees.castShadow = false;
   trees.receiveShadow = true;
   let tIdx = 0;
   for (let i = 0; i < treeCount; i++) {
     const side = i % 2 ? 1 : -1;
     const x = side * (72 + rand() * 1850);
     const z = rand() * 4400 - 3800;
-    // Keep apron clear
     if (x > 110 && x < 390 && z < -250 && z > -1500) continue;
     const s = 4 + rand() * 8.5;
     dummy.position.set(x, s * 1.05, z);
@@ -289,7 +296,7 @@ export function createEnvironment(scene) {
   trees.count = tIdx;
   scene.add(trees);
 
-  // === Aircraft Ground Shadow ===
+  // Aircraft Ground Shadow
   const shadowMat = new T.MeshBasicMaterial({ color: 0x161b20, transparent: true, opacity: 0.42, depthWrite: false });
   const shadow = new T.Mesh(new T.CircleGeometry(1, 32), shadowMat);
   shadow.rotation.x = -Math.PI / 2;
@@ -300,23 +307,18 @@ export function createEnvironment(scene) {
   let animTime = 0;
   function update(dt, state, weatherPreset) {
     animTime += dt;
-    // Update shadow under aircraft
     shadow.position.set(state.x, 0.08, state.z);
     shadow.rotation.z = -state.heading;
     const nightDim = 1 - weatherPreset.nightFactor * 0.7;
     shadowMat.opacity = 0.42 * nightDim * Math.exp(-Math.max(0, state.y) / 36);
 
-    // Update PAPI lights based on exact geometric glideslope angle to aim point
     const distToAim = Math.max(40, state.z - AIRCRAFT.aimPointZ);
     const gsDeg = Math.atan2(Math.max(0, state.y), distToAim) * RAD;
     for (const p of papiLights) {
-      const isWhite = gsDeg >= p.angle;
-      p.mat.color.setHex(isWhite ? 0xfff8ee : 0xff2d20);
-      const glow = 1 + (weatherPreset.nightFactor + (weatherPreset.fogDensity > 0.0008 ? 0.8 : 0)) * 0.6;
-      p.bulb.scale.setScalar(glow);
+      p.mat.color.setHex(gsDeg >= p.angle ? 0xfff8ee : 0xff2d20);
+      p.bulb.scale.setScalar(1 + (weatherPreset.nightFactor + (weatherPreset.fogDensity > 0.0008 ? 0.8 : 0)) * 0.6);
     }
 
-    // Running ALS "rabbit" strobe toward threshold
     const activeRabbit = Math.floor(animTime * 22) % rabbitMeshes.length;
     rabbitMeshes.forEach((m, idx) => {
       const revIdx = rabbitMeshes.length - 1 - idx;
@@ -325,9 +327,7 @@ export function createEnvironment(scene) {
       m.scale.setScalar(lit ? 1.85 : 0.7);
     });
 
-    // ATC tower beacon pulse
     beaconMat.color.setHex(Math.sin(animTime * 4) > 0.2 ? 0xff3b30 : 0x55120e);
-    // Wet runway specular reflection
     rwyMat.roughness = weatherPreset.wetRunway ? 0.22 : 0.74;
     rwyMat.metalness = weatherPreset.wetRunway ? 0.35 : 0.05;
   }

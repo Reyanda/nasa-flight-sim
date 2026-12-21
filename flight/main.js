@@ -145,7 +145,12 @@ function showMenu(title, hint, buttonLabel) {
   $('title').textContent = title;
   $('hint').textContent = hint;
   $('start').textContent = buttonLabel;
+  // Hide redundant Restart button when showing Touchdown / Crash dialog
+  if ($('reset')) $('reset').hidden = Boolean(state.touchdown || state.crashed);
   if (!menu.open) menu.showModal();
+  // Focus primary action button so held arrow keys NEVER change the Flight Mode <select>!
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  requestAnimationFrame(() => $('start')?.focus());
 }
 
 function pause() {
@@ -262,17 +267,17 @@ const camTarget = new T.Vector3();
 
 function updateCamera() {
   const isInterior = currentView === 'cockpit' || currentView === 'pilot';
-  // Hide exterior nose skin in interior views so the glass windshield is 100% panoramic
+  // Hide exterior nose skin in interior views; hide interior cockpit in exterior views (ZERO nose clipping!)
   exteriorShell.visible = !isInterior;
-  cockpit.root.visible = true;
-  if (pilot.seat) pilot.seat.visible = true;
+  cockpit.root.visible = isInterior;
+  if (pilot.seat) pilot.seat.visible = isInterior;
 
   aircraft.updateMatrixWorld(true);
 
   if (currentView === 'cockpit') {
-    // Captain eye view: clear panoramic runway/sky windshield + collimated HUD + live PFD/ND/EICAS
-    camPos.set(-0.22, 0.88, -15.02);
-    camTarget.set(-0.18, 0.14, -22.5);
+    // Captain eye view: panoramic runway/sky windshield + collimated HUD + live PFD/ND/EICAS
+    camPos.set(-0.14, 0.91, -15.10);
+    camTarget.set(-0.14, 0.18, -22.5);
     aircraft.localToWorld(camPos);
     aircraft.localToWorld(camTarget);
     camera.fov = 66;
@@ -362,11 +367,11 @@ function updateSceneObjects(dt) {
 
 function updateHUD() {
   const s = state;
-  const hdg = (((s.heading * RAD) % 360) + 360) % 360;
+  const hdg = Math.round((((s.heading * RAD) % 360) + 360) % 360) % 360;
   if ($('hud-ias')) $('hud-ias').textContent = `${Math.round(s.iasKt)} KT`;
   if ($('hud-alt')) $('hud-alt').textContent = `${Math.round(s.y * M_TO_FT)} FT`;
   if ($('hud-vs')) $('hud-vs').textContent = `${Math.round(s.vsFpm)} FPM`;
-  if ($('hud-hdg')) $('hud-hdg').textContent = `${Math.round(hdg).toString().padStart(3, '0')}°`;
+  if ($('hud-hdg')) $('hud-hdg').textContent = `${hdg.toString().padStart(3, '0')}°`;
   if ($('hud-thr')) $('hud-thr').textContent = `${Math.round(s.n1 * 100)}%`;
   if ($('hud-flap')) $('hud-flap').textContent = FLAP_DETENTS[s.flaps].label;
   if ($('hud-gear')) $('hud-gear').textContent = s.gearPos > 0.98 ? 'DN' : s.gearPos < 0.02 ? 'UP' : 'TRN';

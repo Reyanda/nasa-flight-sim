@@ -11,8 +11,8 @@
     canvas { display: block; width: 100vw; height: 100vh; }
 
     .topbar {
-      position: fixed; left: 12px; right: 12px; top: max(10px, env(safe-area-inset-top));
-      display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none;
+      position: fixed; left: 10px; right: 10px; top: max(8px, env(safe-area-inset-top));
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 6px; pointer-events: none;
     }
     .topbar > * { pointer-events: auto; }
 
@@ -165,6 +165,6 @@
     </nav>
   </dialog>
 
-  <script type="module" src="./approach.js?v=7"></script>
+  <script type="module" src="./approach.js?v=8"></script>
 </body>
 </html>

@@ -156,7 +156,7 @@ function dressInCaptainUniform(model, joints) {
       btn.position.set(-0.049 * s, 0.003 * s, 0);
       ep.add(btn);
       ep.rotation.z = -side * 0.22;
-      attachAtWorld(shBone, ep, sp.x, sp.y + 0.068 * s, sp.z);
+      attachAtWorld(shBone, ep, sp.x, sp.y + 0.040 * s, sp.z);
     }
   }
 
@@ -164,7 +164,7 @@ function dressInCaptainUniform(model, joints) {
   const chestBone = joints.Spine2 || joints.Spine1 || joints.Spine;
   if (chestBone) {
     const cp = bonePos(chestBone);
-    const frontZ = cp.z + 0.128 * s;
+    const frontZ = cp.z + 0.146 * s;
 
     // Crisp white dress shirt triangle front
     const shirt = new T.Group();
@@ -219,12 +219,12 @@ function dressInCaptainUniform(model, joints) {
       const cuff = new T.Group();
       cuff.quaternion.copy(quat);
       for (let i = 0; i < 4; i++) {
-        const ring = new T.Mesh(new T.TorusGeometry(0.041 * s, 0.0045 * s, 8, 18), goldMat);
+        const ring = new T.Mesh(new T.TorusGeometry(0.035 * s, 0.0032 * s, 8, 18), goldMat);
         ring.rotation.x = Math.PI / 2;
-        ring.position.y = (i - 1.5) * 0.015 * s;
+        ring.position.y = (i - 1.5) * 0.013 * s;
         cuff.add(ring);
       }
-      const pos = p1.clone().lerp(p2, 0.72);
+      const pos = p1.clone().lerp(p2, 0.78);
       attachAtWorld(fa, cuff, pos.x, pos.y, pos.z);
     }
   }
@@ -350,9 +350,9 @@ export async function loadCaptainPilot(cockpit) {
       seat.parent = null;
       seat.updateMatrixWorld(true);
 
-      // Offset by seat origin in cockpit local frame so targets are relative to seat hips
-      const leftTarget = vLeftGrip.clone().sub(seat.position);
-      const rightTarget = vRightGrip.clone().sub(seat.position);
+      // Offset by seat origin in cockpit local frame so hands wrap snugly onto the yoke horns!
+      const leftTarget = vLeftGrip.clone().sub(seat.position).add(new T.Vector3(0.02, -0.055, 0.06));
+      const rightTarget = vRightGrip.clone().sub(seat.position).add(new T.Vector3(-0.02, -0.055, 0.06));
 
       for (const [side, sign, grip] of [
         ['Left', -1, leftTarget],
