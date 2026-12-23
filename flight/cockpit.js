@@ -350,7 +350,7 @@ export function createCockpit(aircraftGroup) {
     ctx.textAlign = 'center';
     ctx.fillText(`HDG ${Math.round(hdg).toString().padStart(3, '0')}°   AoA ${s.aoaDeg.toFixed(1)}°`, cx, H - 28);
 
-    // Warning Banner
+    // Warning Banner / Flight Mode Annunciator (FMA)
     const warn = s.pullUpWarning ? 'PULL UP' : s.stalled ? 'STALL' : s.stallWarning ? 'STALL WARN' : s.sinkRateWarning ? 'SINK RATE' : s.overspeed ? 'OVERSPEED' : s.gearWarning ? 'GEAR' : '';
     if (warn) {
       ctx.fillStyle = '#ff2d20';
@@ -359,9 +359,9 @@ export function createCockpit(aircraftGroup) {
       ctx.font = 'bold 22px monospace';
       ctx.fillText(warn, cx, 38);
     } else {
-      ctx.fillStyle = '#30d158';
-      ctx.font = 'bold 16px monospace';
-      ctx.fillText(s.onGround ? 'GROUND' : 'ILS APPR', cx, 34);
+      ctx.fillStyle = s.fmaText && s.fmaText.includes('AP1') ? '#30d158' : '#7ad7ff';
+      ctx.font = 'bold 15px monospace';
+      ctx.fillText(s.fmaText || (s.onGround ? 'GROUND' : 'ILS APPR'), cx, 34);
     }
     tex.needsUpdate = true;
   }
@@ -458,11 +458,12 @@ export function createCockpit(aircraftGroup) {
     ctx.fillStyle = s.parkingBrake ? '#ff453a' : '#8e9aa8';
     ctx.fillText(`FUEL:  ${Math.round(s.fuelKg)} KG`, 24, 305);
 
-    // Live NASA Aero coefficients
+    // Live NASA Aero coefficients + CG % MAC
     ctx.fillStyle = '#7ad7ff';
-    ctx.font = 'bold 16px monospace';
-    ctx.fillText(`CL ${s.CL.toFixed(2)}   CD ${s.CD.toFixed(3)}   L/D ${s.ldRatio.toFixed(1)}`, 24, 340);
-    ctx.fillText(`G ${s.loadFactorG.toFixed(2)}   RHO ${s.densityKgM3.toFixed(3)} kg/m³`, 24, 365);
+    ctx.font = 'bold 15px monospace';
+    ctx.fillText(`CL ${s.CL.toFixed(2)}  CD ${s.CD.toFixed(3)}  L/D ${s.ldRatio.toFixed(1)}`, 24, 338);
+    const cgStr = Number.isFinite(s.cgMacPct) ? `CG ${s.cgMacPct.toFixed(1)}%` : 'CG 24.8%';
+    ctx.fillText(`G ${s.loadFactorG.toFixed(2)}  ${cgStr}  RHO ${s.densityKgM3.toFixed(2)}`, 24, 363);
     tex.needsUpdate = true;
   }
 

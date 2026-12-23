@@ -23,6 +23,7 @@ import { loadCaptainPilot } from './pilot.js';
 import { drawCockpitHUD } from './hud.js';
 import { createFlightAudio } from './audio.js';
 import { initRustPhysicsWasm, isRustWasmActive } from './rust_wasm.js';
+import { createAutopilot, computeCabinVibration } from './autopilot.js';
 
 // Kick off live Rust/WASM aerodynamics engine immediately
 initRustPhysicsWasm('./assets/nasa_flight_physics.wasm');
@@ -133,6 +134,7 @@ renderer.domElement.addEventListener('dblclick', () => { lookYaw = 0; lookPitch 
 
 // === State & Input ===
 let state = createFlightState('approach');
+const autopilot = createAutopilot();
 let running = false;
 let currentView = 'cockpit';
 let weatherId = 'clear';
@@ -212,6 +214,15 @@ if ($('mode')) {
 if ($('btn-gear')) $('btn-gear').onclick = () => { state.gearDown = !state.gearDown; };
 if ($('btn-flaps')) $('btn-flaps').onclick = () => { state.flaps = (state.flaps + 1) % FLAP_DETENTS.length; };
 if ($('btn-spd')) $('btn-spd').onclick = () => { state.spoiler = state.spoiler > 0.5 ? 0 : 1; };
+function syncApButtons() {
+  if ($('btn-ap')) $('btn-ap').style.background = autopilot.ap.master ? '#0a84ff' : '';
+  if ($('btn-at')) $('btn-at').style.background = autopilot.ap.autoThrottle ? '#30d15888' : '';
+  if ($('btn-apmode')) $('btn-apmode').textContent = autopilot.ap.mode;
+}
+
+if ($('btn-ap')) $('btn-ap').onclick = () => { autopilot.toggleMaster(state, computeVSpeeds(state.massKg, state.flaps)); syncApButtons(); };
+if ($('btn-at')) $('btn-at').onclick = () => { autopilot.ap.autoThrottle = !autopilot.ap.autoThrottle; autopilot.updateFma(); syncApButtons(); };
+if ($('btn-apmode')) $('btn-apmode').onclick = () => { autopilot.cycleMode(state); syncApButtons(); };
 if ($('btn-hud')) $('btn-hud').onclick = () => { hudEnabled = !hudEnabled; };
 if ($('btn-guide')) $('btn-guide').onclick = () => {
   const k = $('kneeboard');
@@ -244,6 +255,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (k === 'h') { hudEnabled = !hudEnabled; return; }
+  if (k === 'z') { autopilot.toggleMaster(state, computeVSpeeds(state.massKg, state.flaps)); syncApButtons(); return; }
+  if (k === 'u') { autopilot.ap.autoThrottle = !autopilot.ap.autoThrottle; autopilot.updateFma(); syncApButtons(); return; }
+  if (k === 'n') { autopilot.cycleMode(state); syncApButtons(); return; }
+  if (k === 'o') { autopilot.ap.eng1Ok = !autopilot.ap.eng1Ok; return; }
   if (k === 'v') { lookYaw = 0; lookPitch = 0; return; }
   if (k === 't') { state.trim = Math.max(-0.25, state.trim - 0.02); return; }
   if (k === 'y') { state.trim = Math.min(0.25, state.trim + 0.02); return; }
@@ -296,8 +311,9 @@ function updateCamera() {
   aircraft.updateMatrixWorld(true);
 
   if (currentView === 'cockpit') {
-    // Captain eye view with mouse-drag Free-Look head tracking (double-click or V to re-center)
-    camPos.set(-0.14, 0.92, -15.10);
+    // Captain eye view with mouse-drag Free-Look + subtle tactile cabin vibration
+    const vib = running ? computeCabinVibration(state, weather.getPreset()) : { dx: 0, dy: 0 };
+    camPos.set(-0.14 + vib.dx, 0.92 + vib.dy, -15.10);
     camTarget.set(-0.14 + Math.sin(lookYaw) * 7.5, 0.24 + Math.sin(lookPitch) * 6.5, -15.10 - Math.cos(lookYaw) * 7.5);
     aircraft.localToWorld(camPos);
     aircraft.localToWorld(camTarget);
@@ -374,11 +390,28 @@ function gatherInput(dt) {
   const thrIn = (Number(keys.has('r') || keys.has('=')) - Number(keys.has('f') || keys.has('-')));
   if (thrIn !== 0) {
     state.throttle = Math.max(0, Math.min(1, state.throttle + thrIn * 0.45 * dt));
+    if (autopilot.ap.autoThrottle) {
+      autopilot.ap.targetIasKt = Math.round(state.iasKt + thrIn * 20);
+    }
   }
+  // Autopilot servo yields smoothly whenever pilot moves stick manually
+  if (pitchIn !== 0 || rollIn !== 0) {
+    if (autopilot.ap.master) {
+      autopilot.ap.master = false;
+      autopilot.updateFma();
+      syncApButtons();
+    }
+  }
+  const apCmd = autopilot.computeControls(state, computeVSpeeds(state.massKg, state.flaps), dt);
+  state.fmaText = autopilot.ap.fmaText;
+  state.cgMacPct = autopilot.computeCgMacPct(state);
+  const engYawOffset = (!autopilot.ap.eng1Ok && autopilot.ap.eng2Ok) ? -0.22 * state.n1
+    : (autopilot.ap.eng1Ok && !autopilot.ap.eng2Ok) ? 0.22 * state.n1 : 0;
+
   return {
-    elevator: T.MathUtils.damp(state.elevator, pitchIn * 0.85, 7, dt),
-    aileron: T.MathUtils.damp(state.aileron, rollIn * 0.85, 8, dt),
-    rudder: T.MathUtils.damp(state.rudder, yawIn * 0.9, 8, dt),
+    elevator: T.MathUtils.damp(state.elevator, apCmd ? apCmd.elevator : pitchIn * 0.85, 7, dt),
+    aileron: T.MathUtils.damp(state.aileron, apCmd ? apCmd.aileron : rollIn * 0.85, 8, dt),
+    rudder: T.MathUtils.damp(state.rudder, (apCmd ? apCmd.rudder : yawIn * 0.9) + engYawOffset, 8, dt),
     brakes: keys.has('b') || (gp && gp.brakes) ? 1.0 : 0.0,
   };
 }

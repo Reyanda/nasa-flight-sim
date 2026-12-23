@@ -5,6 +5,7 @@ pub mod app;
 pub mod atmosphere;
 pub mod physics;
 pub mod render;
+pub mod systems;
 pub mod unreal_pipeline;
 pub mod weather;
 
@@ -118,4 +119,29 @@ pub extern "C" fn wasm_ev100_to_exposure(ev100: f32) -> f32 {
 #[no_mangle]
 pub extern "C" fn wasm_cloud_coverage(weather_id: u32) -> f32 {
     unreal_pipeline::cloud_uniforms_for_weather(weather_id, 0.0).sun_color[3]
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_cg_mac_pct(fuel_kg: f64, payload_kg: f64, empty_mass_kg: f64) -> f64 {
+    systems::compute_cg_mac_pct(fuel_kg, payload_kg, empty_mass_kg)
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_engine_out_yaw(eng1_ok: u32, eng2_ok: u32, thrust_n: f64, lever_arm_m: f64) -> f64 {
+    systems::compute_engine_out_yaw_moment(eng1_ok != 0, eng2_ok != 0, thrust_n, lever_arm_m)
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_ap_roll_cmd(target_hdg_rad: f64, current_hdg_rad: f64, current_roll_rad: f64) -> f64 {
+    systems::compute_ap_roll_cmd(target_hdg_rad, current_hdg_rad, current_roll_rad)
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_ap_pitch_cmd(target_vs_fpm: f64, current_vs_fpm: f64, current_pitch_rad: f64) -> f64 {
+    systems::compute_ap_pitch_cmd(target_vs_fpm, current_vs_fpm, current_pitch_rad)
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_at_throttle(target_ias_kt: f64, current_ias_kt: f64, current_throttle: f64) -> f64 {
+    systems::compute_at_throttle(target_ias_kt, current_ias_kt, current_throttle)
 }

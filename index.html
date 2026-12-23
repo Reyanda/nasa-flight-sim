@@ -102,6 +102,9 @@
       <div class="hide-sm"><span>G</span><strong id="hud-g">1.00G</strong></div>
     </div>
     <div class="glass actions">
+      <button id="btn-ap" title="Autopilot Master (Z)">AP</button>
+      <button id="btn-at" title="Autothrottle (U)">A/T</button>
+      <button id="btn-apmode" title="AP Mode: APP/HDG/ALT (N)">APP</button>
       <button id="btn-hud" title="Toggle HUD (H)">HUD</button>
       <button id="btn-cam" title="Cycle Camera (C)">Cam</button>
       <button id="btn-gear" title="Toggle Gear (G)">Gear</button>
@@ -177,10 +180,10 @@
     <p><strong>1. Takeoff &amp; Climb (RWY 14):</strong> Advance throttle to TOGA (<code>R</code>) → Hold centerline (<code>Q</code>/<code>E</code>) → <code>80 KT</code> airspeed alive → <code>V1 (132 KT)</code> GO → <code>VR (138 KT)</code> gently pull up (<code>↑</code>) to 10°–12° → Positive rate: Gear Up (<code>G</code>) → <code>V2+10</code>: Retract Flaps (<code>K</code>).</p>
     <p><strong>2. Final Approach (ILS 14):</strong> Flaps 25, Gear DN, hold <code>VREF (134 KT)</code>. Keep both HUD magenta diamonds centered (green when locked) &amp; PAPI 2-white / 2-red. At <code>50 ft</code>, gently flare (+3° to +5°) and idle throttle (<code>F</code>).</p>
     <p><strong>3. Rollout:</strong> Ground spoilers deploy automatically. Engage Reverse Thrust (<code>X</code>) and hold Wheel Brakes (<code>B</code>).</p>
-    <p><strong>4. Controls &amp; HOTAS:</strong> Gamepad/HOTAS axes supported automatically. Drag mouse inside cockpit for Free-Look (double-click or <code>V</code> resets). Pitch trim: <code>T</code>/<code>Y</code>. Stall recovery: nose down, full power, wings level.</p>
+    <p><strong>4. Controls &amp; HOTAS:</strong> Gamepad/HOTAS axes supported automatically. Drag mouse inside cockpit for Free-Look (double-click or <code>V</code> resets). Autopilot: <code>Z</code> (AP1), <code>U</code> (A/T), <code>N</code> (APP/HDG/ALT). Pitch trim: <code>T</code>/<code>Y</code>. Engine 1 fail test: <code>O</code>. Stall recovery: nose down, full power, wings level.</p>
     <nav><button class="primary" id="close-guide">Back to Cockpit</button></nav>
   </dialog>
 
-  <script type="module" src="./approach.js?v=17"></script>
+  <script type="module" src="./approach.js?v=18"></script>
 </body>
 </html>
