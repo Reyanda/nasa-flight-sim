@@ -11,6 +11,11 @@ use nasa_flight_physics::render::{
     floating_origin_relative, PostFxUniforms, SkyUniforms, TerrainUniforms, WaterUniforms,
     POST_AGX_WGSL, SKY_WGSL, TERRAIN_WGSL, WATER_WGSL,
 };
+use nasa_flight_physics::unreal_pipeline::{
+    cloud_uniforms_for_weather, compute_cascade_splits, AutoExposureState, FoliageUniforms,
+    GtaoPbrUniforms, PcssUniforms, VolumetricCloudUniforms, FOLIAGE_SSS_WGSL, PBR_GTAO_WGSL,
+    SHADOWS_PCSS_WGSL, VOLUMETRIC_CLOUDS_WGSL,
+};
 use std::mem::size_of;
 
 #[test]
@@ -142,4 +147,31 @@ fn flight_app_controller_coach_and_heading_format() {
     assert_eq!(format_heading(0.0), "000°");
     assert_eq!(format_heading(std::f64::consts::TAU - 1e-6), "000°");
     assert!(end_state_message(&app.state).is_none());
+}
+
+#[test]
+fn unreal_grade_wgsl_uniforms_cascades_and_auto_exposure() {
+    assert_eq!(size_of::<PcssUniforms>() % 16, 0);
+    assert_eq!(size_of::<VolumetricCloudUniforms>() % 16, 0);
+    assert_eq!(size_of::<FoliageUniforms>() % 16, 0);
+    assert_eq!(size_of::<GtaoPbrUniforms>() % 16, 0);
+
+    assert!(SHADOWS_PCSS_WGSL.contains("pcss_shadow") && SHADOWS_PCSS_WGSL.contains("screen_space_contact_shadow"));
+    assert!(VOLUMETRIC_CLOUDS_WGSL.contains("beer_powder") && VOLUMETRIC_CLOUDS_WGSL.contains("hg_dual_lobe"));
+    assert!(FOLIAGE_SSS_WGSL.contains("canopy_normal") && FOLIAGE_SSS_WGSL.contains("sss"));
+    assert!(PBR_GTAO_WGSL.contains("cook_torrance_pbr") && PBR_GTAO_WGSL.contains("peeling_paint_mask") && PBR_GTAO_WGSL.contains("interior_mapping_hit"));
+
+    let splits = compute_cascade_splits(0.5, 1200.0, 0.75);
+    assert!(splits[0] > 0.5 && splits[0] < splits[1] && splits[1] < splits[2] && splits[2] < splits[3]);
+    assert!((splits[3] - 1200.0).abs() < 0.01);
+
+    let mut ae = AutoExposureState::default();
+    let bright = ae.update(5000.0, 1.0);
+    let dark = ae.update(2.0, 1.0);
+    assert!(bright < dark && bright > 0.0 && dark.is_finite());
+
+    let clear = cloud_uniforms_for_weather(0, 10.0);
+    let storm = cloud_uniforms_for_weather(3, 10.0);
+    assert!(storm.sun_color[3] > clear.sun_color[3] + 0.5);
+    assert!(storm.layer_params[0] < clear.layer_params[0]);
 }

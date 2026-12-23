@@ -5,6 +5,7 @@ pub mod app;
 pub mod atmosphere;
 pub mod physics;
 pub mod render;
+pub mod unreal_pipeline;
 pub mod weather;
 
 use atmosphere::isa_atmosphere;
@@ -96,4 +97,25 @@ pub extern "C" fn wasm_v_ref_kt(mass_kg: f64, flap_index: u32) -> f64 {
 #[no_mangle]
 pub extern "C" fn wasm_clamp_coord(val: f64) -> f64 {
     if !val.is_finite() { 0.0 } else { val.clamp(-18000.0, 18000.0) }
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_cascade_split(near: f32, far: f32, lambda: f32, index: u32) -> f32 {
+    let splits = unreal_pipeline::compute_cascade_splits(near, far, lambda);
+    splits[(index.min(3)) as usize]
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_ev100_from_luminance(avg_luminance: f32) -> f32 {
+    unreal_pipeline::AutoExposureState::luminance_to_ev100(avg_luminance)
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_ev100_to_exposure(ev100: f32) -> f32 {
+    unreal_pipeline::AutoExposureState::ev100_to_exposure(ev100)
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_cloud_coverage(weather_id: u32) -> f32 {
+    unreal_pipeline::cloud_uniforms_for_weather(weather_id, 0.0).sun_color[3]
 }
