@@ -4,6 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HyperRealismShader } from './post_fx.js';
 import { createVFXSystem } from './vfx.js';
 import { airliner } from '../airliner.js';
@@ -78,12 +79,37 @@ const vfx = createVFXSystem(scene);
 const sunProj = new T.Vector3();
 
 const aircraft = new T.Group();
+const exteriorProcedural = new T.Group();
 const exteriorShell = new T.Group();
 const landingGear = new T.Group();
+aircraft.add(exteriorProcedural);
 aircraft.add(exteriorShell);
 aircraft.add(landingGear);
 scene.add(aircraft);
-airliner(aircraft, exteriorShell, landingGear);
+airliner(exteriorProcedural, exteriorShell, landingGear);
+
+let b737Loaded = false;
+// Load CC BY 4.0 Boeing 737 GLB (amvlab/aircraft-models) for crisp exterior geometry
+new GLTFLoader().load('./assets/b737.glb', (gltf) => {
+  const b737 = gltf.scene;
+  b737.scale.setScalar(0.01); // cm -> m (37.87 m length, 35.74 m wingspan)
+  b737.rotation.y = -Math.PI / 2; // nose (-X) -> -Z
+  b737.position.set(0, -1.16, 0.7);
+  b737.traverse((obj) => {
+    if (obj.isMesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+      if (obj.material) {
+        obj.material.metalness = 0.22;
+        obj.material.roughness = 0.28;
+      }
+    }
+  });
+  b737Loaded = true;
+  exteriorProcedural.visible = false;
+  exteriorShell.clear();
+  exteriorShell.add(b737);
+});
 
 // Aircraft external navigation / landing / strobe lights
 const navRed = new T.Mesh(new T.SphereGeometry(0.18, 8, 8), new T.MeshBasicMaterial({ color: 0xff2d20 }));
@@ -303,8 +329,9 @@ const camTarget = new T.Vector3();
 
 function updateCamera() {
   const isInterior = currentView === 'cockpit' || currentView === 'pilot';
-  // Hide exterior nose skin in interior views; hide interior cockpit in exterior views (ZERO nose clipping!)
+  // Hide exterior nose/airframe in interior views; hide interior cockpit in exterior views (ZERO nose clipping!)
   exteriorShell.visible = !isInterior;
+  exteriorProcedural.visible = !isInterior && !b737Loaded;
   cockpit.root.visible = isInterior;
   if (pilot.seat) pilot.seat.visible = isInterior;
 
