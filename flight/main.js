@@ -92,9 +92,13 @@ let b737Loaded = false;
 // Load CC BY 4.0 Boeing 737 GLB (amvlab/aircraft-models) for crisp exterior geometry
 new GLTFLoader().load('./assets/b737.glb', (gltf) => {
   const b737 = gltf.scene;
-  b737.scale.setScalar(0.01); // cm -> m (37.87 m length, 35.74 m wingspan)
-  b737.rotation.y = -Math.PI / 2; // nose (-X) -> -Z
-  b737.position.set(0, -1.16, 0.7);
+  // Note: the B737 node inside the GLB already carries scale=[0.01,0.01,0.01] and 180° Y rotation!
+  // So keep wrapper scale at 1.0 (37.87 m long x 35.74 m span) and rotate +90° Y so nose (+X) faces -Z.
+  b737.scale.setScalar(1.0);
+  b737.rotation.y = Math.PI / 2;
+  b737.updateMatrixWorld(true);
+  const box = new T.Box3().setFromObject(b737);
+  b737.position.set(0, -box.min.y - 2.35, -((box.min.z + box.max.z) / 2));
   b737.traverse((obj) => {
     if (obj.isMesh) {
       obj.castShadow = true;
