@@ -80,6 +80,7 @@ function createSkyMaterial(uniforms) {
   return new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
+    fog: false,
     uniforms,
     vertexShader: `
       varying vec3 vWorldDir;
@@ -94,6 +95,9 @@ function createSkyMaterial(uniforms) {
       uniform vec3 uHorizonColor;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
+      uniform vec3 uCloudColor;
+      uniform float uCoverage;
+      uniform float uTime;
       uniform float uNight;
       varying vec3 vWorldDir;
 
@@ -103,25 +107,96 @@ function createSkyMaterial(uniforms) {
         return (1.0 - g2) / (4.0 * 3.14159265 * pow(1.0 + g2 - 2.0 * g * cosTheta, 1.5));
       }
 
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+        for (int i = 0; i < 5; i++) {
+          v += a * noise2(p);
+          p = rot * p * 2.04 + vec2(1.7, 9.2);
+          a *= 0.5;
+        }
+        return v;
+      }
+
       void main() {
         vec3 dir = normalize(vWorldDir);
+        vec3 sunD = normalize(uSunDir);
         float h = clamp(dir.y, 0.0, 1.0);
+
         // Rayleigh vertical zenith gradient
-        vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.24, h));
-        col = mix(col, uTopColor, smoothstep(0.20, 0.82, h));
+        vec3 skyCol = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.24, h));
+        skyCol = mix(skyCol, uTopColor, smoothstep(0.20, 0.82, h));
 
-        // Mie forward scattering halo around sun/moon
-        float cosTheta = max(dot(dir, normalize(uSunDir)), 0.0);
+        // Subtle warm/cool horizon airglow & Mie forward scattering halo
+        float cosTheta = max(dot(dir, sunD), 0.0);
         float mie = hgPhase(cosTheta, mix(0.76, 0.88, uNight));
-        float disc = smoothstep(0.9988, 0.9995, cosTheta);
-        col += uSunColor * (mie * mix(0.32, 0.14, uNight) + disc * mix(4.2, 1.6, uNight));
+        float disc = smoothstep(0.9989, 0.9995, cosTheta);
+        skyCol += uSunColor * (mie * mix(0.34, 0.14, uNight) + disc * mix(4.6, 1.8, uNight));
 
-        // Aerial perspective warm horizon scatter band
-        float horizonBand = exp(-abs(dir.y) * 16.0);
-        vec3 warmScatter = mix(uHorizonColor, uSunColor * 0.92, (1.0 - uNight) * 0.28 * pow(cosTheta, 2.0));
-        col = mix(col, warmScatter, horizonBand * 0.55);
+        // Aerial perspective horizon scatter band
+        float horizonBand = exp(-abs(dir.y) * 14.0);
+        vec3 warmScatter = mix(uHorizonColor, uSunColor * 0.94, (1.0 - uNight) * 0.30 * pow(cosTheta, 2.0));
+        skyCol = mix(skyCol, warmScatter, horizonBand * 0.62);
 
-        gl_FragColor = vec4(col, 1.0);
+        // === Dual-Layer Procedural Volumetric-Look Horizon Clouds ===
+        if (dir.y > 0.004) {
+          // Project ray onto curved atmospheric shell so clouds recede smoothly to the horizon
+          float invY = 1.0 / (dir.y + 0.11);
+          vec2 wind = vec2(uTime * 0.0085, -uTime * 0.0042);
+
+          // Layer 1: Low/mid billowing cumulus deck with Beer-Powder self-shadowing
+          vec2 cuv = dir.xz * invY * 0.58 + wind;
+          float n = fbm(cuv);
+          float detail = fbm(cuv * 2.3 - wind * 1.4);
+          float raw = n * 0.78 + detail * 0.22;
+          float thresh = mix(0.68, 0.28, clamp(uCoverage, 0.0, 1.0));
+          float density = smoothstep(thresh, thresh + 0.22, raw);
+
+          // Sample offset slightly toward the sun for directional self-shadow & silver lining
+          vec2 sunOff = sunD.xz * 0.075;
+          float nLit = fbm(cuv + sunOff);
+          float shadow = smoothstep(thresh - 0.06, thresh + 0.24, nLit);
+          float lightTerm = mix(0.38, 1.18, clamp(1.0 - shadow * 0.85, 0.0, 1.0));
+          float silver = pow(cosTheta, 6.0) * (1.0 - density * 0.5) * mix(0.85, 0.15, uNight);
+
+          vec3 cloudShadowCol = mix(uMidColor * 0.62, uCloudColor * 0.55, 0.45);
+          vec3 cloudLitCol = uCloudColor * mix(1.05, 0.75, uNight) + uSunColor * silver * 0.65;
+          vec3 cumulusCol = mix(cloudShadowCol, cloudLitCol, clamp(lightTerm, 0.0, 1.0));
+
+          // Soft aerial perspective fade right along the horizon line
+          float horFade = smoothstep(0.006, 0.14, dir.y);
+          skyCol = mix(skyCol, cumulusCol, density * horFade * mix(0.92, 0.58, uNight));
+
+          // Layer 2: High altitude wispy cirrus streaks
+          vec2 ciUv = dir.xz * (1.0 / (dir.y + 0.20)) * 0.34 + wind * 0.45;
+          float cirrus = smoothstep(0.58, 0.88, fbm(vec2(ciUv.x * 2.2, ciUv.y * 0.7)));
+          vec3 cirrusCol = mix(uCloudColor, uSunColor, 0.22 * (1.0 - uNight));
+          skyCol = mix(skyCol, cirrusCol, cirrus * horFade * mix(0.30, 0.12, uNight));
+        } else {
+          // Seamless atmospheric nadir matching misty ground horizon (zero hard edge below terrain!)
+          vec3 nadir = mix(uHorizonColor, uHorizonColor * 0.78, smoothstep(0.0, -0.35, dir.y));
+          skyCol = mix(skyCol, nadir, smoothstep(0.01, -0.08, dir.y));
+        }
+
+        gl_FragColor = vec4(skyCol, 1.0);
       }
     `,
   });
@@ -134,10 +209,13 @@ export function createWeatherSystem(scene, renderer = null) {
     uHorizonColor: { value: new T.Color(WEATHER_PRESETS.clear.skyHorizon) },
     uSunDir: { value: new T.Vector3(-0.6, 0.5, -0.5).normalize() },
     uSunColor: { value: new T.Color(0xfff1d4) },
+    uCloudColor: { value: new T.Color(0xffffff) },
+    uCoverage: { value: 0.42 },
+    uTime: { value: 0.0 },
     uNight: { value: 0.0 },
   };
   const skyMat = createSkyMaterial(skyUniforms);
-  const skyDome = new T.Mesh(new T.SphereGeometry(7800, 32, 20), skyMat);
+  const skyDome = new T.Mesh(new T.SphereGeometry(18000, 48, 28), skyMat);
   scene.add(skyDome);
 
   // Separate miniature sky scene for PMREM Image-Based Lighting (IBL)
@@ -252,6 +330,9 @@ export function createWeatherSystem(scene, renderer = null) {
     skyUniforms.uMidColor.value.setHex(current.skyMid);
     skyUniforms.uHorizonColor.value.setHex(current.skyHorizon);
     skyUniforms.uSunColor.value.setHex(current.sunColor);
+    skyUniforms.uCloudColor.value.setHex(current.cloudColor);
+    const covMap = { clear: 0.44, crosswind: 0.60, rain: 0.84, storm: 0.94, fog: 0.78, night: 0.36 };
+    skyUniforms.uCoverage.value = covMap[current.id] ?? 0.44;
     skyUniforms.uNight.value = current.nightFactor;
 
     const elev = current.sunElevation;
@@ -286,6 +367,7 @@ export function createWeatherSystem(scene, renderer = null) {
   }
 
   function update(dt, focusPos, windX, windZ) {
+    skyUniforms.uTime.value += dt;
     skyDome.position.copy(focusPos);
     stars.position.copy(focusPos);
     sun.target.position.set(focusPos.x, 0, focusPos.z);

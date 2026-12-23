@@ -75,6 +75,10 @@
     dialog nav a { font-size: 13px; color: #bfe0ff; text-decoration: none; margin-left: auto; }
     dialog::backdrop { background: #06132248; }
 
+    @media (max-width: 900px) {
+      #metar-bar { display: none !important; }
+      #hud-alert { top: 112px; font-size: 13px; padding: 6px 14px; }
+    }
     @media (max-width: 720px) {
       .telemetry { gap: 8px; padding: 6px 10px; font-size: 11px; }
       .telemetry strong { font-size: 12px; }
@@ -177,6 +181,6 @@
     <nav><button class="primary" id="close-guide">Back to Cockpit</button></nav>
   </dialog>
 
-  <script type="module" src="./approach.js?v=16"></script>
+  <script type="module" src="./approach.js?v=17"></script>
 </body>
 </html>

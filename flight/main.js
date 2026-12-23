@@ -36,7 +36,7 @@ let hudEnabled = true;
 
 // === Renderer & Scene ===
 const scene = new T.Scene();
-const camera = new T.PerspectiveCamera(58, innerWidth / innerHeight, 0.12, 9500);
+const camera = new T.PerspectiveCamera(58, innerWidth / innerHeight, 0.12, 22000);
 const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.toneMapping = T.AgXToneMapping;
 renderer.toneMappingExposure = 1.02;

@@ -145,6 +145,36 @@ function buildDisplacedMountainRing(scene) {
   const mesh = new T.Mesh(geo, mat);
   mesh.receiveShadow = true;
   scene.add(mesh);
+
+  // Outer distant atmospheric ridge ring (6.4 km – 12.2 km) for deep, layered horizon silhouettes
+  const farGeo = new T.PlaneGeometry(1, 1, 128, 12);
+  const fPos = farGeo.attributes.position;
+  const fColors = new Float32Array(fPos.count * 3);
+  const cFarLow = new T.Color(0x6e8599);
+  const cFarHigh = new T.Color(0x889fb4);
+  for (let i = 0; i < fPos.count; i++) {
+    const u = fPos.getX(i) + 0.5;
+    const v = fPos.getY(i) + 0.5;
+    const angle = u * Math.PI * 2;
+    const radius = 6400 + v * 5800;
+    const wx = Math.sin(angle) * radius;
+    const wz = Math.cos(angle) * radius - 900;
+    const ridge = Math.sin(v * Math.PI);
+    const fn = fbm2D(wx * 0.00024 + 8.3, wz * 0.00024 + 4.1, 4);
+    const height = Math.max(0, ridge * (320 + Math.pow(fn, 1.35) * 1450));
+    fPos.setXYZ(i, wx, height - 40, wz);
+    tmp.copy(cFarLow).lerp(cFarHigh, Math.min(1, height / 1100));
+    fColors[i * 3] = tmp.r;
+    fColors[i * 3 + 1] = tmp.g;
+    fColors[i * 3 + 2] = tmp.b;
+  }
+  farGeo.setAttribute('color', new T.BufferAttribute(fColors, 3));
+  farGeo.computeVertexNormals();
+  const farMesh = new T.Mesh(farGeo, new T.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.98, metalness: 0.0, side: T.DoubleSide,
+  }));
+  scene.add(farMesh);
+
   return mesh;
 }
 
@@ -340,7 +370,7 @@ export function createEnvironment(scene, terminalUrl = './assets/kia-terminal.gl
     roughness: 1.0,
     metalness: 0.0,
   });
-  const ground = new T.Mesh(new T.PlaneGeometry(16000, 16000), groundMat);
+  const ground = new T.Mesh(new T.PlaneGeometry(36000, 36000), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.35;
   ground.receiveShadow = true;
