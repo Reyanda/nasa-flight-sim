@@ -43,20 +43,20 @@
     }
 
     #metar-bar {
-      position: fixed; left: 12px; bottom: max(76px, env(safe-area-inset-bottom));
-      padding: 5px 10px; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      opacity: 0.86; pointer-events: none;
+      position: fixed; left: 10px; top: max(68px, calc(env(safe-area-inset-top) + 60px));
+      padding: 4px 10px; font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      opacity: 0.88; pointer-events: none; max-width: min(460px, 60vw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
 
     .controls-footer {
-      position: fixed; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom));
-      display: flex; justify-content: space-between; align-items: center; gap: 8px; pointer-events: none;
+      position: fixed; left: 10px; right: 10px; bottom: max(6px, env(safe-area-inset-bottom));
+      display: flex; justify-content: space-between; align-items: center; gap: 6px; pointer-events: none;
     }
     .controls-footer > * { pointer-events: auto; }
-    .controls-footer .glass { padding: 5px; display: flex; gap: 5px; }
+    .controls-footer .glass { padding: 3px; display: flex; gap: 4px; }
     .controls-footer button {
-      min-width: 46px; min-height: 44px; padding: 0 10px; font-size: 12px; font-weight: 600;
-      border-radius: 10px; border: 1px solid #ffffff24; background: #0c1724bb; color: #f5f8fc;
+      min-width: 38px; min-height: 34px; padding: 0 9px; font-size: 11px; font-weight: 600;
+      border-radius: 8px; border: 1px solid #ffffff24; background: #0c1724bb; color: #f5f8fc;
     }
     .controls-footer button:active { background: #0071e3; }
 
@@ -177,6 +177,6 @@
     <nav><button class="primary" id="close-guide">Back to Cockpit</button></nav>
   </dialog>
 
-  <script type="module" src="./approach.js?v=15"></script>
+  <script type="module" src="./approach.js?v=16"></script>
 </body>
 </html>

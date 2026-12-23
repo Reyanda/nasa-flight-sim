@@ -15,8 +15,8 @@ export const HyperRealismShader = {
     uSunVisible: { value: 0.0 },
     uRayStrength: { value: 0.09 },
     uRayColor: { value: new T.Color(0xffe8be) },
-    uGrainStrength: { value: 0.018 },
-    uVignetteStrength: { value: 0.22 },
+    uGrainStrength: { value: 0.0045 },
+    uVignetteStrength: { value: 0.16 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -70,8 +70,10 @@ export const HyperRealismShader = {
       float vig = smoothstep(0.95, 0.28, dist * 1.15);
       col *= mix(1.0 - uVignetteStrength, 1.0, vig);
 
-      // 4. Faint film grain (kills banding in fog/night sky)
-      float grain = (hash(vUv * 820.0 + fract(uTime) * 31.7) - 0.5) * uGrainStrength;
+      // 4. Ultra-subtle luminance-weighted film grain (kills sky banding without speckling dark cockpit panels)
+      float outLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      float grainMask = smoothstep(0.03, 0.22, outLum);
+      float grain = (hash(vUv * 820.0 + fract(uTime) * 31.7) - 0.5) * uGrainStrength * grainMask;
       col += vec3(grain);
 
       gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);

@@ -297,8 +297,8 @@ function updateCamera() {
 
   if (currentView === 'cockpit') {
     // Captain eye view with mouse-drag Free-Look head tracking (double-click or V to re-center)
-    camPos.set(-0.14, 0.91, -15.10);
-    camTarget.set(-0.14 + Math.sin(lookYaw) * 7.5, 0.18 + Math.sin(lookPitch) * 6.5, -15.10 - Math.cos(lookYaw) * 7.5);
+    camPos.set(-0.14, 0.92, -15.10);
+    camTarget.set(-0.14 + Math.sin(lookYaw) * 7.5, 0.24 + Math.sin(lookPitch) * 6.5, -15.10 - Math.cos(lookYaw) * 7.5);
     aircraft.localToWorld(camPos);
     aircraft.localToWorld(camTarget);
     camera.fov = 66;
@@ -399,7 +399,7 @@ function updateSceneObjects(dt) {
   landingBeam.intensity = state.gearDown && (p.nightFactor > 0.2 || p.fogDensity > 0.0008) ? 6.5 : 0;
 
   const vSpeeds = computeVSpeeds(state.massKg, state.flaps);
-  cockpit.update(state, vSpeeds, p);
+  cockpit.update(state, vSpeeds, p, !running && state.time === 0);
   pilot.update(state);
   env.update(dt, state, p, weather.sunDirection);
   vfx.update(dt, state, p);

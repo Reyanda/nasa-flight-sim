@@ -243,7 +243,7 @@ export function createFlightState(mode = 'approach') {
   } else {
     // Stabilized Final Approach: centered on localizer (x=0), trimmed on exact 3° glideslope!
     base.x = 0;
-    base.z = 2100;
+    base.z = 2450;
     const distToAim = base.z - AIRCRAFT.aimPointZ;
     base.y = Math.tan(AIRCRAFT.glideSlopeDeg * DEG) * distToAim; // 125.8 m AGL
     const approachSpeedMps = 74.5; // ~136 kt IAS at 1230 m MSL

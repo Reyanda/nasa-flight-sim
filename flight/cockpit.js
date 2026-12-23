@@ -26,12 +26,12 @@ export function createCockpit(aircraftGroup) {
 
   const panelMaps = createCockpitPanelMaps(256);
   const darkShell = new T.MeshStandardMaterial({
-    map: panelMaps.map, roughnessMap: panelMaps.roughnessMap, color: 0x2a313a, roughness: 0.78, metalness: 0.22,
+    map: panelMaps.map, roughnessMap: panelMaps.roughnessMap, color: 0x313a45, roughness: 0.68, metalness: 0.28,
   });
   const panelMat = new T.MeshStandardMaterial({
-    map: panelMaps.map, roughnessMap: panelMaps.roughnessMap, color: 0x434d5a, roughness: 0.62, metalness: 0.30,
+    map: panelMaps.map, roughnessMap: panelMaps.roughnessMap, color: 0x485362, roughness: 0.56, metalness: 0.34,
   });
-  const trimMat = new T.MeshStandardMaterial({ color: 0x4e5968, roughness: 0.45, metalness: 0.48 });
+  const trimMat = new T.MeshStandardMaterial({ color: 0x5c6878, roughness: 0.36, metalness: 0.62 });
   const seatMat = new T.MeshStandardMaterial({ color: 0x2a313a, roughness: 0.85, metalness: 0.05 });
   const cushionMat = new T.MeshStandardMaterial({ color: 0x3a424d, roughness: 0.9 });
   const chromeMat = new T.MeshStandardMaterial({ color: 0xd0d8e0, roughness: 0.22, metalness: 0.88 });
@@ -73,12 +73,15 @@ export function createCockpit(aircraftGroup) {
   for (let i = -2; i <= 2; i++) {
     box(0.11, 0.02, 0.05, i === 0 ? new T.MeshBasicMaterial({ color: 0xffd166 }) : ovhGlow, i * 0.18, 1.36, 0.05);
   }
-  // Slim center windshield post
-  box(0.042, 1.08, 0.06, darkShell, 0, 1.0, -1.16, -0.52, 0, 0);
-  // Left & Right front/side pillars (wider panoramic opening)
+  // Slim center windshield post with beveled metallic inner gasket strip
+  box(0.036, 1.08, 0.056, darkShell, 0, 1.0, -1.16, -0.52, 0, 0);
+  box(0.018, 1.08, 0.016, trimMat, 0, 1.0, -1.132, -0.52, 0, 0);
+  // Left & Right front/side pillars (beveled trim strips catch sky rim light cleanly)
   for (const s of [-1, 1]) {
-    box(0.052, 1.08, 0.065, darkShell, s * 1.02, 1.0, -1.02, -0.48, s * 0.32, -s * 0.14);
-    box(0.065, 1.05, 0.075, darkShell, s * 1.46, 0.98, -0.28, -0.1, s * 0.18, -s * 0.24);
+    box(0.044, 1.08, 0.058, darkShell, s * 1.02, 1.0, -1.02, -0.48, s * 0.32, -s * 0.14);
+    box(0.018, 1.08, 0.016, trimMat, s * 1.002, 1.0, -0.992, -0.48, s * 0.32, -s * 0.14);
+    box(0.056, 1.05, 0.068, darkShell, s * 1.46, 0.98, -0.28, -0.1, s * 0.18, -s * 0.24);
+    box(0.018, 1.05, 0.016, trimMat, s * 1.435, 0.98, -0.26, -0.1, s * 0.18, -s * 0.24);
     // Subtle translucent windshield glass
     box(1.04, 0.96, 0.01, windowGlassMat, s * 0.52, 0.98, -1.08, -0.50, s * 0.16, 0);
     box(0.9, 0.88, 0.01, windowGlassMat, s * 1.48, 0.95, 0.35, 0, s * Math.PI / 2, -s * 0.18);
@@ -463,7 +466,8 @@ export function createCockpit(aircraftGroup) {
     tex.needsUpdate = true;
   }
 
-  function update(s, vSpeeds, weatherPreset) {
+  let lastDisplayDrawMs = -1000;
+  function update(s, vSpeeds, weatherPreset, forceRedraw = false) {
     // Animate yoke column (pitch) & wheel (roll)
     captainYoke.colPivot.rotation.x = -s.elevator * 0.24;
     captainYoke.wheelPivot.rotation.z = -s.aileron * 0.68;
@@ -487,9 +491,14 @@ export function createCockpit(aircraftGroup) {
     masterWarnMat.color.setHex(warnLit ? 0xff2d20 : 0x3b1210);
     masterCautionMat.color.setHex(cautLit ? 0xffd60a : 0x3b2c0a);
 
-    drawPFD(s, vSpeeds);
-    drawND(s);
-    drawEICAS(s);
+    // Throttle 3x CanvasTexture uploads to ~15 Hz to keep WebGL UI/inputs ultra-responsive
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+    if (forceRedraw || nowMs - lastDisplayDrawMs >= 66) {
+      lastDisplayDrawMs = nowMs;
+      drawPFD(s, vSpeeds);
+      drawND(s);
+      drawEICAS(s);
+    }
   }
 
   return {
