@@ -107,7 +107,10 @@ export function airliner(group,skin=group,gear=group){
  for(const [target,batches] of [[group,parts],[skin,shellParts],[gear,wheels]])for(const [color,data] of batches){
   const g=new T.BufferGeometry()
   for(const k of ['position','normal'])g.setAttribute(k,new T.Float32BufferAttribute(data[k],3))
-  const material=new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:.38,metalness:color===alloy?.48:.12})
+  const isAlloy=color===alloy,isDark=color===dark||color===0x171b20
+  const material=isAlloy
+   ?new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:.24,metalness:.86})
+   :new T.MeshPhysicalMaterial({color,side:T.DoubleSide,roughness:isDark?.18:.28,metalness:isDark?.25:.08,clearcoat:isDark?.65:.78,clearcoatRoughness:.16})
   target.add(new T.Mesh(g,material))
  }
 }

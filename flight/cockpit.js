@@ -104,48 +104,115 @@ export function createCockpit(aircraftGroup) {
   const nd = makeDisplay(384, 384);
   const eicas = makeDisplay(384, 384);
 
+  // === Glareshield FCU / Autopilot Rotary Knobs & Recessed Display Bezels ===
+  const bezelMat = new T.MeshStandardMaterial({ color: 0x1d232b, roughness: 0.42, metalness: 0.52 });
+  const knobMat = new T.MeshStandardMaterial({ color: 0x3b4450, roughness: 0.38, metalness: 0.58 });
+  const ledGreen = new T.MeshBasicMaterial({ color: 0x30d158 });
+  const ledAmber = new T.MeshBasicMaterial({ color: 0xffd60a });
+
+  // Rounded FCU eyebrow rail along glareshield
+  const fcuBar = new T.Mesh(new T.CylinderGeometry(0.055, 0.065, 1.38, 16), bezelMat);
+  fcuBar.rotation.z = Math.PI / 2;
+  fcuBar.position.set(0, 0.555, -0.68);
+  root.add(fcuBar);
+  for (let i = -3; i <= 3; i++) {
+    const knob = new T.Mesh(new T.CylinderGeometry(0.018, 0.020, 0.036, 16), knobMat);
+    knob.rotation.x = Math.PI / 2;
+    knob.position.set(i * 0.125, 0.555, -0.615);
+    root.add(knob);
+    if (i % 2 === 0) box(0.032, 0.016, 0.014, i === 0 ? ledAmber : ledGreen, i * 0.125, 0.59, -0.615);
+  }
+
+  // Recessed metallic bezels around PFD, FO PFD, ND, and EICAS
+  function addBezel(x, y, z, w, h) {
+    const t = 0.018;
+    box(w + t * 2, t, 0.024, bezelMat, x, y + h / 2 + t / 2, z);
+    box(w + t * 2, t, 0.024, bezelMat, x, y - h / 2 - t / 2, z);
+    box(t, h, 0.024, bezelMat, x - w / 2 - t / 2, y, z);
+    box(t, h, 0.024, bezelMat, x + w / 2 + t / 2, y, z);
+  }
+
   const pfdMesh = new T.Mesh(new T.PlaneGeometry(0.42, 0.38), pfd.mat);
   pfdMesh.position.set(-0.56, 0.31, -0.73);
   root.add(pfdMesh);
+  addBezel(-0.56, 0.31, -0.728, 0.42, 0.38);
 
   // Copilot PFD mirrors captain PFD
   const pfdFo = new T.Mesh(new T.PlaneGeometry(0.40, 0.38), pfd.mat);
   pfdFo.position.set(0.62, 0.31, -0.73);
   root.add(pfdFo);
+  addBezel(0.62, 0.31, -0.728, 0.40, 0.38);
 
   const ndMesh = new T.Mesh(new T.PlaneGeometry(0.32, 0.32), nd.mat);
   ndMesh.position.set(-0.18, 0.31, -0.73);
   root.add(ndMesh);
+  addBezel(-0.18, 0.31, -0.728, 0.32, 0.32);
 
   const eicasMesh = new T.Mesh(new T.PlaneGeometry(0.32, 0.32), eicas.mat);
   eicasMesh.position.set(0.18, 0.31, -0.73);
   root.add(eicasMesh);
+  addBezel(0.18, 0.31, -0.728, 0.32, 0.32);
 
-  // === Center Pedestal (Throttles, Flaps, Speedbrake, Gear) ===
+  // Sculpted Center Pedestal (MCDU keypads + radio stack + rounded quadrant rail)
   box(0.46, 0.54, 1.38, panelMat, 0, -0.25, -0.18);
-  box(0.48, 0.05, 1.4, darkShell, 0, 0.03, -0.18);
+  const pedTop = new T.Mesh(new T.CylinderGeometry(0.24, 0.24, 1.4, 18, 1, false, 0, Math.PI), darkShell);
+  pedTop.rotation.z = Math.PI / 2;
+  pedTop.rotation.y = Math.PI / 2;
+  pedTop.scale.set(1, 0.14, 1);
+  pedTop.position.set(0, 0.03, -0.18);
+  root.add(pedTop);
+  // Dual MCDU screens & button grids on pedestal
+  const mcduScreenMat = new T.MeshBasicMaterial({ color: 0x0b1f14 });
+  for (const mx of [-0.125, 0.125]) {
+    box(0.14, 0.015, 0.12, mcduScreenMat, mx, 0.068, -0.58);
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 4; c++) {
+        box(0.016, 0.012, 0.014, knobMat, mx - 0.045 + c * 0.03, 0.068, -0.49 + r * 0.028);
+      }
+    }
+  }
 
-  // Animated Dual Throttle Quadrant
+  // Animated Sculpted Dual Throttle Quadrant (curved cylindrical arms + ergonomic T-handles)
   const throttlePivot = new T.Group();
   throttlePivot.position.set(0, 0.04, -0.34);
   root.add(throttlePivot);
   for (const s of [-0.055, 0.055]) {
-    box(0.025, 0.24, 0.03, chromeMat, s, 0.12, 0, 0, 0, 0, throttlePivot);
-    box(0.068, 0.045, 0.06, yokeMat, s, 0.24, 0, 0, 0, 0, throttlePivot);
+    const arm = new T.Mesh(new T.CylinderGeometry(0.013, 0.016, 0.25, 12), chromeMat);
+    arm.position.set(s, 0.12, 0);
+    throttlePivot.add(arm);
+    const handle = new T.Mesh(new T.CapsuleGeometry(0.024, 0.055, 8, 14), yokeMat);
+    handle.rotation.z = Math.PI / 2;
+    handle.position.set(s, 0.245, 0);
+    throttlePivot.add(handle);
+    // Reverse thrust piggyback lever
+    const rev = new T.Mesh(new T.CylinderGeometry(0.008, 0.008, 0.045, 8), chromeMat);
+    rev.rotation.z = Math.PI / 2;
+    rev.position.set(s, 0.268, -0.02);
+    throttlePivot.add(rev);
   }
-  // Flap lever
+  // Flap lever with rounded grip
   const flapPivot = new T.Group();
   flapPivot.position.set(0.16, 0.04, -0.30);
   root.add(flapPivot);
-  box(0.018, 0.18, 0.022, chromeMat, 0, 0.09, 0, 0, 0, 0, flapPivot);
-  box(0.05, 0.03, 0.04, new T.MeshStandardMaterial({ color: 0xf5f5f5 }), 0, 0.18, 0, 0, 0, 0, flapPivot);
+  const flapArm = new T.Mesh(new T.CylinderGeometry(0.009, 0.011, 0.19, 10), chromeMat);
+  flapArm.position.set(0, 0.09, 0);
+  flapPivot.add(flapArm);
+  const flapKnob = new T.Mesh(new T.CapsuleGeometry(0.016, 0.032, 6, 12), new T.MeshStandardMaterial({ color: 0xf2f4f7, roughness: 0.35 }));
+  flapKnob.rotation.z = Math.PI / 2;
+  flapKnob.position.set(0, 0.185, 0);
+  flapPivot.add(flapKnob);
 
-  // Speedbrake lever
+  // Speedbrake lever with rounded grip
   const spdPivot = new T.Group();
   spdPivot.position.set(-0.16, 0.04, -0.30);
   root.add(spdPivot);
-  box(0.018, 0.18, 0.022, chromeMat, 0, 0.09, 0, 0, 0, 0, spdPivot);
-  box(0.045, 0.035, 0.045, new T.MeshStandardMaterial({ color: 0x20252b }), 0, 0.18, 0, 0, 0, 0, spdPivot);
+  const spdArm = new T.Mesh(new T.CylinderGeometry(0.009, 0.011, 0.19, 10), chromeMat);
+  spdArm.position.set(0, 0.09, 0);
+  spdPivot.add(spdArm);
+  const spdKnob = new T.Mesh(new T.SphereGeometry(0.022, 12, 10), new T.MeshStandardMaterial({ color: 0x222830, roughness: 0.45 }));
+  spdKnob.scale.set(1.15, 0.85, 1.0);
+  spdKnob.position.set(0, 0.185, 0);
+  spdPivot.add(spdKnob);
 
   // Landing Gear Lever on right of center panel
   const gearLeverPivot = new T.Group();
@@ -157,17 +224,40 @@ export function createCockpit(aircraftGroup) {
   gearKnob.position.set(0, 0, 0.12);
   gearLeverPivot.add(gearKnob);
 
-  // === Dual Pilot Seats (Captain left = -0.58, First Officer right = +0.58) ===
+  // === Dual Sculpted Sheepskin Pilot Seats (Captain left = -0.58, First Officer right = +0.58) ===
+  const sheepskinMat = new T.MeshStandardMaterial({ color: 0x62666b, roughness: 0.96, metalness: 0.02 });
   function buildSeat(sx) {
     const g = new T.Group();
     g.position.set(sx, -0.52, 0.24);
-    box(0.42, 0.32, 0.42, darkShell, 0, 0.16, 0, 0, 0, 0, g);          // pedestal
-    box(0.56, 0.12, 0.56, cushionMat, 0, 0.36, 0, 0, 0, 0, g);         // seat pan
-    box(0.54, 0.74, 0.12, seatMat, 0, 0.78, 0.24, -0.1, 0, 0, g);      // backrest
-    box(0.32, 0.24, 0.11, cushionMat, 0, 1.24, 0.26, -0.05, 0, 0, g);  // headrest
-    // Armrests
-    box(0.07, 0.06, 0.38, darkShell, -0.29, 0.58, 0.04, 0, 0, 0, g);
-    box(0.07, 0.06, 0.38, darkShell, 0.29, 0.58, 0.04, 0, 0, 0, g);
+    // Hydraulic cylinder pedestal + base ring
+    const ped = new T.Mesh(new T.CylinderGeometry(0.11, 0.14, 0.34, 16), darkShell);
+    ped.position.set(0, 0.16, 0);
+    g.add(ped);
+    // Contoured seat pan with side bolsters
+    const pan = new T.Mesh(new T.CapsuleGeometry(0.10, 0.36, 8, 14), sheepskinMat);
+    pan.rotation.z = Math.PI / 2;
+    pan.scale.set(0.65, 1, 2.2);
+    pan.position.set(0, 0.35, 0.02);
+    g.add(pan);
+    // Sculpted backrest + lumbar bolster
+    const back = new T.Mesh(new T.CapsuleGeometry(0.14, 0.48, 8, 16), sheepskinMat);
+    back.scale.set(1.85, 1, 0.55);
+    back.position.set(0, 0.78, 0.24);
+    back.rotation.x = -0.11;
+    g.add(back);
+    // Rounded ergonomic headrest
+    const head = new T.Mesh(new T.CapsuleGeometry(0.085, 0.16, 8, 14), sheepskinMat);
+    head.rotation.z = Math.PI / 2;
+    head.scale.set(1.0, 1.0, 0.72);
+    head.position.set(0, 1.24, 0.26);
+    g.add(head);
+    // Curved armrests
+    for (const ax of [-0.29, 0.29]) {
+      const arm = new T.Mesh(new T.CapsuleGeometry(0.032, 0.34, 6, 12), darkShell);
+      arm.rotation.x = Math.PI / 2;
+      arm.position.set(ax, 0.58, 0.04);
+      g.add(arm);
+    }
     root.add(g);
     return g;
   }
@@ -181,31 +271,47 @@ export function createCockpit(aircraftGroup) {
     }
   }
 
-  // === Dual Animated Control Yokes ===
+  // === Dual Sculpted Ram's-Horn Control Yokes (TubeGeometry along CatmullRomCurve3!) ===
   function buildYoke(sx) {
     const colPivot = new T.Group();
     colPivot.position.set(sx, -0.46, -0.54);
     root.add(colPivot);
-    // Steering column
-    box(0.065, 0.68, 0.065, darkShell, 0, 0.34, 0, 0, 0, 0, colPivot);
-    // Yoke wheel pivot at top of column
+    // Cylindrical steering column + boot collar
+    const col = new T.Mesh(new T.CylinderGeometry(0.034, 0.042, 0.68, 16), darkShell);
+    col.position.set(0, 0.34, 0);
+    colPivot.add(col);
     const wheelPivot = new T.Group();
     wheelPivot.position.set(0, 0.68, 0.04);
     colPivot.add(wheelPivot);
-    // Horizontal crossbar
-    box(0.36, 0.045, 0.045, yokeMat, 0, -0.04, 0, 0, 0, 0, wheelPivot);
-    // Left & Right horns
-    box(0.046, 0.20, 0.046, yokeMat, -0.175, 0.05, 0, 0, 0, 0.12, wheelPivot);
-    box(0.046, 0.20, 0.046, yokeMat, 0.175, 0.05, 0, 0, 0, -0.12, wheelPivot);
-    // Top horn caps
-    box(0.055, 0.035, 0.055, trimMat, -0.19, 0.145, 0, 0, 0, 0, wheelPivot);
-    box(0.055, 0.035, 0.055, trimMat, 0.19, 0.145, 0, 0, 0, 0, wheelPivot);
+    // Sculpted curved U-shaped ram's-horn yoke
+    const yokeCurve = new T.CatmullRomCurve3([
+      new T.Vector3(-0.185, 0.145, 0.01),
+      new T.Vector3(-0.185, 0.03, 0.015),
+      new T.Vector3(-0.115, -0.045, 0.0),
+      new T.Vector3(0, -0.055, 0.0),
+      new T.Vector3(0.115, -0.045, 0.0),
+      new T.Vector3(0.185, 0.03, 0.015),
+      new T.Vector3(0.185, 0.145, 0.01),
+    ]);
+    const tube = new T.Mesh(new T.TubeGeometry(yokeCurve, 28, 0.024, 12, false), yokeMat);
+    wheelPivot.add(tube);
+    // Center hub boss with chrome emblem ring
+    const hub = new T.Mesh(new T.CylinderGeometry(0.048, 0.054, 0.042, 16), bezelMat);
+    hub.rotation.x = Math.PI / 2;
+    hub.position.set(0, -0.045, 0.008);
+    wheelPivot.add(hub);
+    const capGeo = new T.SphereGeometry(0.026, 12, 10);
+    for (const hx of [-0.185, 0.185]) {
+      const cap = new T.Mesh(capGeo, trimMat);
+      cap.position.set(hx, 0.148, 0.01);
+      wheelPivot.add(cap);
+    }
     // Grip marker objects for exact hand IK tracking!
     const leftGrip = new T.Object3D();
-    leftGrip.position.set(-0.18, 0.06, 0.015);
+    leftGrip.position.set(-0.185, 0.06, 0.015);
     wheelPivot.add(leftGrip);
     const rightGrip = new T.Object3D();
-    rightGrip.position.set(0.18, 0.06, 0.015);
+    rightGrip.position.set(0.185, 0.06, 0.015);
     wheelPivot.add(rightGrip);
     return { colPivot, wheelPivot, leftGrip, rightGrip };
   }
